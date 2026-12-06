@@ -33,7 +33,14 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-S=${1:-/tmp/xegfx-stage}
+S=${1:-}
+# A pasted "# ..." comment reaches this script as an argument on macOS zsh; a stage dir that
+# is not a directory falls back to the standard location instead of failing the install.
+if [ -n "$S" ] && [ ! -d "$S" ]; then
+  printf '  note: %s is not a directory; using /tmp/xegfx-stage\n' "'$S'"
+fi
+[ -n "$S" ] || S=/tmp/xegfx-stage
+[ -d "$S" ] || S=/tmp/xegfx-stage
 
 E=/Library/Extensions
 G=/Library/GPUBundles
@@ -105,7 +112,7 @@ tail -20 "$D/boot.log" 2>/dev/null | sed 's/^/    /' || say "    (none)"
 [ "$INSPECT" = 1 ] && { say "=== inspect done: nothing was changed ==="; exit 0; }
 
 say "=== mode: $([ "$DRY" = 1 ] && echo 'DRY RUN, nothing is written' || echo 'INSTALL') from $S ==="
-[ -d "$S/kexts" ] || { say "stage dir $S/kexts missing (extract xegfx-stage.tar.gz to /tmp/xegfx-stage)" >&2; exit 1; }
+[ -d "$S/kexts" ] || { say "stage dir $S/kexts missing (extract xegfx-stage.tar.gz to /tmp/xegfx-stage, or pass the path as \$1)" >&2; exit 1; }
 # ------------------------------------------------------------------- verify the payload
 if [ "$DRY" != 1 ]; then
   [ "$(id -u)" = 0 ] || { say "run with sudo: sudo bash $0 $*" >&2; exit 2; }
@@ -263,12 +270,25 @@ fi
 
 # --------------------------------------------------------------------- auxiliary kernel collection
 say "== auxiliary kernel collection =="
-# every other vendor's kext must survive the rebuild; ours and the ones just moved come and go
-OLD=$(kmutil inspect -a x86_64 -A "$KC" 2>/dev/null | awk -F'\t' '$1 ~ /^[a-z]+\.[A-Za-z0-9.-]+$/ && $1 !~ /^com\.apple\./ && $1 !~ /^org\.watchthelight\./ && $1 !~ /^org\.local\./ {print $1}' || true)
+# Every kext still in a repository must survive the rebuild. Ours come and go, and a driver
+# moved by THIS run -- or by an earlier run on a re-install -- has no .kext left in the
+# repository, so it is not required in the new collection (it sits in a backup's disabled/).
+repo_ids=""
+for d in "$E" /Library/Apple/System/Library/Extensions; do
+  [ -d "$d" ] || continue
+  for p in "$d"/*.kext; do
+    [ -d "$p" ] || continue
+    id=$($PLISTBUDDY -c 'Print :CFBundleIdentifier' "$p/Contents/Info.plist" 2>/dev/null || true)
+    [ -n "$id" ] && repo_ids="$repo_ids $id"
+  done
+done
+OLD=$(kmutil inspect -a x86_64 -A "$KC" 2>/dev/null | awk -F'\t' -v ids="$repo_ids" '
+        BEGIN { n = split(ids, a, " "); for (i = 1; i <= n; i++) keep[a[i]] = 1 }
+        $1 ~ /^[a-z]+\.[A-Za-z0-9.-]+$/ && $1 !~ /^com\.apple\./ && $1 !~ /^org\.watchthelight\./ && $1 !~ /^org\.local\./ && keep[$1] {print $1}' || true)
 for id in ${MOVED_IDS[@]+"${MOVED_IDS[@]}"}; do
   OLD=$(printf '%s\n' "$OLD" | grep -v -x "$id" || true)
 done
-say "  third-party kexts the old collection held (excluding the ones just moved): ${OLD:-none}"
+say "  third-party kexts in the old collection that are still in a repository: ${OLD:-none}"
 NEW="$KC.xegfx-new"
 KARG=(--allow-missing-kdk)
 [ -f "$K" ] && KARG+=(--kernel "$K")
