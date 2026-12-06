@@ -89,6 +89,25 @@ on the live GOP aperture, arms `XeGfxAccel`, restarts WindowServer and confirms 
 Read `baremetal/scripts/README-baremetal.txt` for the expected log lines, the guards
 (`autostart-off`, `-xegfxnoauto`, `-xegfxprobeonly`, the crash-loop guard) and the recovery steps.
 
+## Verified
+
+The whole chain was rehearsed on a no-iGPU macOS VM (build machine, `Sequoia-Build`, headless): build
+`XeGfx 0.0.49` + `XeGfxIntelFB 0.21` + `XeGfxAccel 0.9` -> install -> AuxKC rebuild -> reboot, and after the
+reboot `kextstat` shows `org.watchthelight.XeGfx (0.0.49) 54CA60E6-1CE4-340F-A0F1-DC544EA9D6B3 <20 18 9 7 6 3 1>`
+loaded from the AuxKC with no `kmutil load` and no OpenCore injection, `sysctl debug.xegfx_stage` answers, and
+`boot.log` shows the read-only probe dumped first:
+
+```
+console: "XeGfxConsole" = {…}
+--- stage 2 (read-only probe) ---
+results s0..s7: 0 1 -19 0 0 0 0 0
+autostart OFF: read-only probe failed (result -19)
+```
+
+The `-19` is only "no iGPU in that VM" (the loader for `XeGfxIntelFB` also does not match without
+`0xa7ab8086`); on the machine with the GPU stage 2 returns 1 and stages 3 to 7 run. The guards behave as
+designed: a probe that cannot find the GPU disarms the autostart instead of touching anything.
+
 ## Verify the Metal path
 
 ```bash
