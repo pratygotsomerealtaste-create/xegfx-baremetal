@@ -104,6 +104,14 @@ for k in XeGfx XeGfxAccel XeGfxIntelFB; do
   find "$WORK/xegfx-stage/kexts/$k.kext" -name '._*' -delete
   echo "  replaced $k.kext ($(ver "$WORK/xegfx-stage/kexts/$k.kext"))"
 done
+# The payload's scripts and tools come from THIS repo, not from the release asset: a release
+# asset is only the binaries, and a script fix in the repo must reach the payload. XeGfxAGDC's
+# kext in the asset is reused as it is (its sources are unchanged).
+rm -rf "$WORK/xegfx-stage/scripts" "$WORK/xegfx-stage/bin"
+ditto --norsrc --noextattr "$BARE/scripts" "$WORK/xegfx-stage/scripts" || exit 1
+ditto --norsrc --noextattr "$BARE/bin" "$WORK/xegfx-stage/bin" || exit 1
+find "$WORK/xegfx-stage/scripts" "$WORK/xegfx-stage/bin" -name '._*' -delete
+echo "  replaced scripts/ and bin/ from $BARE ($(ls "$WORK/xegfx-stage/scripts" | wc -l | tr -d ' ') files)"
 # deterministic so every copy hashes the same: same owner, no extended attributes
 NEW="$WORK/$ASSET"
 ( cd "$WORK" && COPYFILE_DISABLE=1 tar --uid=0 --gid=0 --numeric-owner -czf "$NEW" xegfx-stage ) || exit 1
