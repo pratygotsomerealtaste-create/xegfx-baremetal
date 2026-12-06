@@ -26,7 +26,7 @@ BACKLIGHT_UPDATE_STATUS(device_t dev,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, backlight_update_status);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), backlight_update_status);
 	rc = ((backlight_update_status_t *) _m)(dev, props);
 	return (rc);
 }
@@ -42,7 +42,7 @@ BACKLIGHT_GET_STATUS(device_t dev,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, backlight_get_status);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), backlight_get_status);
 	rc = ((backlight_get_status_t *) _m)(dev, props);
 	return (rc);
 }
@@ -58,7 +58,7 @@ BACKLIGHT_GET_INFO(device_t dev,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, backlight_get_info);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), backlight_get_info);
 	rc = ((backlight_get_info_t *) _m)(dev, info);
 	return (rc);
 }

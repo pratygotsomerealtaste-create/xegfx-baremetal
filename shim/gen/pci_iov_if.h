@@ -29,7 +29,7 @@ PCI_IOV_INIT(device_t dev, uint16_t num_vfs,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, pci_iov_init);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), pci_iov_init);
 	rc = ((pci_iov_init_t *) _m)(dev, num_vfs, config);
 	return (rc);
 }
@@ -43,7 +43,7 @@ static __inline void
 PCI_IOV_UNINIT(device_t dev)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, pci_iov_uninit);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), pci_iov_uninit);
 	((pci_iov_uninit_t *) _m)(dev);
 }
 
@@ -59,7 +59,7 @@ PCI_IOV_ADD_VF(device_t dev, uint16_t vfnum,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, pci_iov_add_vf);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), pci_iov_add_vf);
 	rc = ((pci_iov_add_vf_t *) _m)(dev, vfnum, config);
 	return (rc);
 }

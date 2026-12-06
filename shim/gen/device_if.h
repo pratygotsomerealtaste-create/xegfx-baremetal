@@ -112,7 +112,7 @@ DEVICE_PROBE(device_t dev)
 
 TSENTER2(device_get_name(dev));
 
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, device_probe);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), device_probe);
 	rc = ((device_probe_t *) _m)(dev);
 
 TSEXIT2(device_get_name(dev));
@@ -154,7 +154,7 @@ static __inline void
 DEVICE_IDENTIFY(driver_t *driver, device_t parent)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(driver->ops, device_identify);
+	_m = (kobjop_t)KOBJOPLOOKUP(driver, device_identify);
 	((device_identify_t *) _m)(driver, parent);
 }
 
@@ -194,7 +194,7 @@ DEVICE_ATTACH(device_t dev)
 
 TSENTER2(device_get_name(dev));
 
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, device_attach);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), device_attach);
 	rc = ((device_attach_t *) _m)(dev);
 
 TSEXIT2(device_get_name(dev));
@@ -234,7 +234,7 @@ DEVICE_DETACH(device_t dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, device_detach);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), device_detach);
 	rc = ((device_detach_t *) _m)(dev);
 	return (rc);
 }
@@ -263,7 +263,7 @@ DEVICE_SHUTDOWN(device_t dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, device_shutdown);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), device_shutdown);
 	rc = ((device_shutdown_t *) _m)(dev);
 	return (rc);
 }
@@ -301,7 +301,7 @@ DEVICE_SUSPEND(device_t dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, device_suspend);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), device_suspend);
 	rc = ((device_suspend_t *) _m)(dev);
 	return (rc);
 }
@@ -334,7 +334,7 @@ DEVICE_RESUME(device_t dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, device_resume);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), device_resume);
 	rc = ((device_resume_t *) _m)(dev);
 	return (rc);
 }
@@ -371,7 +371,7 @@ DEVICE_QUIESCE(device_t dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, device_quiesce);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), device_quiesce);
 	rc = ((device_quiesce_t *) _m)(dev);
 	return (rc);
 }
@@ -403,7 +403,7 @@ DEVICE_REGISTER(device_t dev)
 {
 	kobjop_t _m;
 	void * rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, device_register);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), device_register);
 	rc = ((device_register_t *) _m)(dev);
 	return (rc);
 }

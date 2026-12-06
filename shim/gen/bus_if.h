@@ -44,7 +44,7 @@ BUS_PRINT_CHILD(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_print_child);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_print_child);
 	rc = ((bus_print_child_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -67,7 +67,7 @@ static __inline void
 BUS_PROBE_NOMATCH(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_probe_nomatch);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_probe_nomatch);
 	((bus_probe_nomatch_t *) _m)(_dev, _child);
 }
 
@@ -110,7 +110,7 @@ BUS_READ_IVAR(device_t _dev, device_t _child, int _index,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_read_ivar);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_read_ivar);
 	rc = ((bus_read_ivar_t *) _m)(_dev, _child, _index, _result);
 	return (rc);
 }
@@ -144,7 +144,7 @@ BUS_WRITE_IVAR(device_t _dev, device_t _child, int _indx,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_write_ivar);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_write_ivar);
 	rc = ((bus_write_ivar_t *) _m)(_dev, _child, _indx, _value);
 	return (rc);
 }
@@ -167,7 +167,7 @@ static __inline void
 BUS_CHILD_DELETED(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_child_deleted);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_child_deleted);
 	((bus_child_deleted_t *) _m)(_dev, _child);
 }
 
@@ -189,7 +189,7 @@ static __inline void
 BUS_CHILD_DETACHED(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_child_detached);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_child_detached);
 	((bus_child_detached_t *) _m)(_dev, _child);
 }
 
@@ -213,7 +213,7 @@ static __inline void
 BUS_DRIVER_ADDED(device_t _dev, driver_t *_driver)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_driver_added);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_driver_added);
 	((bus_driver_added_t *) _m)(_dev, _driver);
 }
 
@@ -250,7 +250,7 @@ BUS_ADD_CHILD(device_t _dev, u_int _order,
 {
 	kobjop_t _m;
 	device_t rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_add_child);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_add_child);
 	rc = ((bus_add_child_t *) _m)(_dev, _order, _name, _unit);
 	return (rc);
 }
@@ -274,7 +274,7 @@ BUS_RESCAN(device_t _dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_rescan);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_rescan);
 	rc = ((bus_rescan_t *) _m)(_dev);
 	return (rc);
 }
@@ -326,7 +326,7 @@ BUS_ALLOC_RESOURCE(device_t _dev,
 {
 	kobjop_t _m;
 	struct resource * rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_alloc_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_alloc_resource);
 	rc = ((bus_alloc_resource_t *) _m)(_dev, _child, _type, _rid, _start, _end, _count, _flags);
 	return (rc);
 }
@@ -355,7 +355,7 @@ BUS_ACTIVATE_RESOURCE(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_activate_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_activate_resource);
 	rc = ((bus_activate_resource_t *) _m)(_dev, _child, _r);
 	return (rc);
 }
@@ -389,7 +389,7 @@ BUS_MAP_RESOURCE(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_map_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_map_resource);
 	rc = ((bus_map_resource_t *) _m)(_dev, _child, _r, _args, _map);
 	return (rc);
 }
@@ -420,7 +420,7 @@ BUS_UNMAP_RESOURCE(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_unmap_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_unmap_resource);
 	rc = ((bus_unmap_resource_t *) _m)(_dev, _child, _r, _map);
 	return (rc);
 }
@@ -447,7 +447,7 @@ BUS_DEACTIVATE_RESOURCE(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_deactivate_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_deactivate_resource);
 	rc = ((bus_deactivate_resource_t *) _m)(_dev, _child, _r);
 	return (rc);
 }
@@ -480,7 +480,7 @@ BUS_ADJUST_RESOURCE(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_adjust_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_adjust_resource);
 	rc = ((bus_adjust_resource_t *) _m)(_dev, _child, _res, _start, _end);
 	return (rc);
 }
@@ -510,7 +510,7 @@ BUS_TRANSLATE_RESOURCE(device_t _dev, int _type,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_translate_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_translate_resource);
 	rc = ((bus_translate_resource_t *) _m)(_dev, _type, _start, _newstart);
 	return (rc);
 }
@@ -538,7 +538,7 @@ BUS_RELEASE_RESOURCE(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_release_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_release_resource);
 	rc = ((bus_release_resource_t *) _m)(_dev, _child, _res);
 	return (rc);
 }
@@ -583,7 +583,7 @@ BUS_SETUP_INTR(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_setup_intr);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_setup_intr);
 	rc = ((bus_setup_intr_t *) _m)(_dev, _child, _irq, _flags, _filter, _intr, _arg, _cookiep);
 	return (rc);
 }
@@ -613,7 +613,7 @@ BUS_TEARDOWN_INTR(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_teardown_intr);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_teardown_intr);
 	rc = ((bus_teardown_intr_t *) _m)(_dev, _child, _irq, _cookie);
 	return (rc);
 }
@@ -643,7 +643,7 @@ BUS_SUSPEND_INTR(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_suspend_intr);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_suspend_intr);
 	rc = ((bus_suspend_intr_t *) _m)(_dev, _child, _irq);
 	return (rc);
 }
@@ -673,7 +673,7 @@ BUS_RESUME_INTR(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_resume_intr);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_resume_intr);
 	rc = ((bus_resume_intr_t *) _m)(_dev, _child, _irq);
 	return (rc);
 }
@@ -708,7 +708,7 @@ BUS_SET_RESOURCE(device_t _dev, device_t _child, int _type,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_set_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_set_resource);
 	rc = ((bus_set_resource_t *) _m)(_dev, _child, _type, _rid, _start, _count);
 	return (rc);
 }
@@ -742,7 +742,7 @@ BUS_GET_RESOURCE(device_t _dev, device_t _child, int _type,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_get_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_get_resource);
 	rc = ((bus_get_resource_t *) _m)(_dev, _child, _type, _rid, _startp, _countp);
 	return (rc);
 }
@@ -769,7 +769,7 @@ BUS_DELETE_RESOURCE(device_t _dev, device_t _child,
                                          int _type, int _rid)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_delete_resource);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_delete_resource);
 	((bus_delete_resource_t *) _m)(_dev, _child, _type, _rid);
 }
 
@@ -795,7 +795,7 @@ BUS_GET_RESOURCE_LIST(device_t _dev,
 {
 	kobjop_t _m;
 	struct resource_list * rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_get_resource_list);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_get_resource_list);
 	rc = ((bus_get_resource_list_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -823,7 +823,7 @@ BUS_GET_RMAN(device_t _dev, int _type,
 {
 	kobjop_t _m;
 	struct rman * rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_get_rman);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_get_rman);
 	rc = ((bus_get_rman_t *) _m)(_dev, _type, _flags);
 	return (rc);
 }
@@ -853,7 +853,7 @@ BUS_CHILD_PRESENT(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_child_present);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_child_present);
 	rc = ((bus_child_present_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -886,7 +886,7 @@ BUS_CHILD_PNPINFO(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_child_pnpinfo);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_child_pnpinfo);
 	rc = ((bus_child_pnpinfo_t *) _m)(_dev, _child, _sb);
 	return (rc);
 }
@@ -919,7 +919,7 @@ BUS_CHILD_LOCATION(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_child_location);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_child_location);
 	rc = ((bus_child_location_t *) _m)(_dev, _child, _sb);
 	return (rc);
 }
@@ -945,7 +945,7 @@ BUS_BIND_INTR(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_bind_intr);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_bind_intr);
 	rc = ((bus_bind_intr_t *) _m)(_dev, _child, _irq, _cpu);
 	return (rc);
 }
@@ -972,7 +972,7 @@ BUS_CONFIG_INTR(device_t _dev, int _irq,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_config_intr);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_config_intr);
 	rc = ((bus_config_intr_t *) _m)(_dev, _irq, _trig, _pol);
 	return (rc);
 }
@@ -1002,7 +1002,7 @@ BUS_DESCRIBE_INTR(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_describe_intr);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_describe_intr);
 	rc = ((bus_describe_intr_t *) _m)(_dev, _child, _irq, _cookie, _descr);
 	return (rc);
 }
@@ -1033,7 +1033,7 @@ BUS_HINTED_CHILD(device_t _dev, const char *_dname,
                                       int _dunit)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_hinted_child);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_hinted_child);
 	((bus_hinted_child_t *) _m)(_dev, _dname, _dunit);
 }
 
@@ -1053,7 +1053,7 @@ BUS_GET_DMA_TAG(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
 	bus_dma_tag_t rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_get_dma_tag);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_get_dma_tag);
 	rc = ((bus_get_dma_tag_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -1074,7 +1074,7 @@ BUS_GET_BUS_TAG(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
 	bus_space_tag_t rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_get_bus_tag);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_get_bus_tag);
 	rc = ((bus_get_bus_tag_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -1098,7 +1098,7 @@ BUS_HINT_DEVICE_UNIT(device_t _dev, device_t _child,
                                           const char *_name, int *_unitp)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_hint_device_unit);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_hint_device_unit);
 	((bus_hint_device_unit_t *) _m)(_dev, _child, _name, _unitp);
 }
 
@@ -1116,7 +1116,7 @@ static __inline void
 BUS_NEW_PASS(device_t _dev)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_new_pass);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_new_pass);
 	((bus_new_pass_t *) _m)(_dev);
 }
 
@@ -1137,7 +1137,7 @@ BUS_REMAP_INTR(device_t _dev, device_t _child, u_int _irq)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_remap_intr);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_remap_intr);
 	rc = ((bus_remap_intr_t *) _m)(_dev, _child, _irq);
 	return (rc);
 }
@@ -1158,7 +1158,7 @@ BUS_SUSPEND_CHILD(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_suspend_child);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_suspend_child);
 	rc = ((bus_suspend_child_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -1179,7 +1179,7 @@ BUS_RESUME_CHILD(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_resume_child);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_resume_child);
 	rc = ((bus_resume_child_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -1201,7 +1201,7 @@ BUS_GET_DOMAIN(device_t _dev, device_t _child, int *_domain)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_get_domain);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_get_domain);
 	rc = ((bus_get_domain_t *) _m)(_dev, _child, _domain);
 	return (rc);
 }
@@ -1229,7 +1229,7 @@ BUS_GET_CPUS(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_get_cpus);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_get_cpus);
 	rc = ((bus_get_cpus_t *) _m)(_dev, _child, _op, _setsize, _cpuset);
 	return (rc);
 }
@@ -1257,7 +1257,7 @@ BUS_RESET_PREPARE(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_reset_prepare);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_reset_prepare);
 	rc = ((bus_reset_prepare_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -1281,7 +1281,7 @@ BUS_RESET_POST(device_t _dev, device_t _child)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_reset_post);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_reset_post);
 	rc = ((bus_reset_post_t *) _m)(_dev, _child);
 	return (rc);
 }
@@ -1303,7 +1303,7 @@ BUS_RESET_CHILD(device_t _dev, device_t _child, int _flags)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_reset_child);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_reset_child);
 	rc = ((bus_reset_child_t *) _m)(_dev, _child, _flags);
 	return (rc);
 }
@@ -1339,7 +1339,7 @@ BUS_GET_PROPERTY(device_t _dev, device_t _child,
 {
 	kobjop_t _m;
 	ssize_t rc;
-	KOBJOPLOOKUP(((kobj_t)_dev)->ops, bus_get_property);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_dev), bus_get_property);
 	rc = ((bus_get_property_t *) _m)(_dev, _child, _propname, _propvalue, _size, type);
 	return (rc);
 }
@@ -1368,7 +1368,7 @@ BUS_GET_DEVICE_PATH(device_t _bus, device_t _child,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)_bus)->ops, bus_get_device_path);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)_bus), bus_get_device_path);
 	rc = ((bus_get_device_path_t *) _m)(_bus, _child, _locator, _sb);
 	return (rc);
 }

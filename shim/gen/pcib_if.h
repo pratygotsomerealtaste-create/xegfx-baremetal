@@ -27,7 +27,7 @@ PCIB_MAXSLOTS(device_t dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, pcib_maxslots);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), pcib_maxslots);
 	rc = ((pcib_maxslots_t *) _m)(dev);
 	return (rc);
 }
@@ -42,7 +42,7 @@ PCIB_MAXFUNCS(device_t dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, pcib_maxfuncs);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), pcib_maxfuncs);
 	rc = ((pcib_maxfuncs_t *) _m)(dev);
 	return (rc);
 }
@@ -59,7 +59,7 @@ PCIB_READ_CONFIG(device_t dev, u_int bus, u_int slot,
 {
 	kobjop_t _m;
 	u_int32_t rc;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, pcib_read_config);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), pcib_read_config);
 	rc = ((pcib_read_config_t *) _m)(dev, bus, slot, func, reg, width);
 	return (rc);
 }
@@ -77,7 +77,7 @@ PCIB_WRITE_CONFIG(device_t dev, u_int bus, u_int slot,
                                        int width)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)dev)->ops, pcib_write_config);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)dev), pcib_write_config);
 	((pcib_write_config_t *) _m)(dev, bus, slot, func, reg, value, width);
 }
 
@@ -91,7 +91,7 @@ PCIB_ROUTE_INTERRUPT(device_t pcib, device_t dev, int pin)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_route_interrupt);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_route_interrupt);
 	rc = ((pcib_route_interrupt_t *) _m)(pcib, dev, pin);
 	return (rc);
 }
@@ -108,7 +108,7 @@ PCIB_ALLOC_MSI(device_t pcib, device_t dev, int count,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_alloc_msi);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_alloc_msi);
 	rc = ((pcib_alloc_msi_t *) _m)(pcib, dev, count, maxcount, irqs);
 	return (rc);
 }
@@ -125,7 +125,7 @@ PCIB_RELEASE_MSI(device_t pcib, device_t dev, int count,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_release_msi);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_release_msi);
 	rc = ((pcib_release_msi_t *) _m)(pcib, dev, count, irqs);
 	return (rc);
 }
@@ -140,7 +140,7 @@ PCIB_ALLOC_MSIX(device_t pcib, device_t dev, int *irq)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_alloc_msix);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_alloc_msix);
 	rc = ((pcib_alloc_msix_t *) _m)(pcib, dev, irq);
 	return (rc);
 }
@@ -155,7 +155,7 @@ PCIB_RELEASE_MSIX(device_t pcib, device_t dev, int irq)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_release_msix);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_release_msix);
 	rc = ((pcib_release_msix_t *) _m)(pcib, dev, irq);
 	return (rc);
 }
@@ -172,7 +172,7 @@ PCIB_MAP_MSI(device_t pcib, device_t dev, int irq,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_map_msi);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_map_msi);
 	rc = ((pcib_map_msi_t *) _m)(pcib, dev, irq, addr, data);
 	return (rc);
 }
@@ -188,7 +188,7 @@ PCIB_POWER_FOR_SLEEP(device_t pcib, device_t dev,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_power_for_sleep);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_power_for_sleep);
 	rc = ((pcib_power_for_sleep_t *) _m)(pcib, dev, pstate);
 	return (rc);
 }
@@ -205,7 +205,7 @@ PCIB_GET_ID(device_t pcib, device_t dev,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_get_id);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_get_id);
 	rc = ((pcib_get_id_t *) _m)(pcib, dev, type, id);
 	return (rc);
 }
@@ -220,7 +220,7 @@ PCIB_TRY_ENABLE_ARI(device_t pcib, device_t dev)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_try_enable_ari);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_try_enable_ari);
 	rc = ((pcib_try_enable_ari_t *) _m)(pcib, dev);
 	return (rc);
 }
@@ -235,7 +235,7 @@ PCIB_ARI_ENABLED(device_t pcib)
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_ari_enabled);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_ari_enabled);
 	rc = ((pcib_ari_enabled_t *) _m)(pcib);
 	return (rc);
 }
@@ -251,7 +251,7 @@ PCIB_DECODE_RID(device_t pcib, uint16_t rid, int *bus,
                                      int *slot, int *func)
 {
 	kobjop_t _m;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_decode_rid);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_decode_rid);
 	((pcib_decode_rid_t *) _m)(pcib, rid, bus, slot, func);
 }
 
@@ -267,7 +267,7 @@ PCIB_REQUEST_FEATURE(device_t pcib, device_t dev,
 {
 	kobjop_t _m;
 	int rc;
-	KOBJOPLOOKUP(((kobj_t)pcib)->ops, pcib_request_feature);
+	_m = (kobjop_t)KOBJOPLOOKUP(((kobj_t)pcib), pcib_request_feature);
 	rc = ((pcib_request_feature_t *) _m)(pcib, dev, feature);
 	return (rc);
 }
