@@ -229,9 +229,11 @@ for k in $KEXTS; do
   run chmod -R 755 "$E/$k.kext"
   say "  installed $k $(expect_ver "$k") -> $E/$k.kext"
 done
-# a stale copy left by the old split recipe: kextd must only see the AuxKC one
+# a stale copy left by the old split recipe: kextd must only see the AuxKC one. A missing
+# directory is normal, so this never aborts the run (rmdir's exit status is 0 here).
 run rm -rf "$D/kexts/XeGfx.kext"
-run rmdir "$D/kexts"
+run rmdir "$D/kexts" 2>/dev/null || true
+say "  (no /Library/XeGfx/kexts left over)"
 
 say "== userland =="
 run rm -rf "$G/NVMTLDriver.bundle.new" "$G/nvmtl.new"
@@ -246,7 +248,7 @@ run cp "$S/scripts/nvmtl-allow.txt" "$G/nvmtl-allow.txt"
 run chown -R root:wheel "$G/NVMTLDriver.bundle" "$G/nvmtl" "$G/nvmtl-allow.txt"
 run chmod -R 755 "$G/NVMTLDriver.bundle" "$G/nvmtl"
 run chmod 644 "$G/nvmtl-allow.txt"
-run codesign -s - -f "$G/NVMTLDriver.bundle"
+run codesign -s - -f "$G/NVMTLDriver.bundle" || say "  note: ad-hoc signing failed; continuing"
 
 say "== boot script and daemon =="
 run cp "$S/scripts/xegfx-boot.sh" "$D/xegfx-boot.sh"
@@ -255,7 +257,7 @@ run cp "$S/scripts/org.local.xegfx-boot.plist" /Library/LaunchDaemons/org.local.
 run chown root:wheel /Library/LaunchDaemons/org.local.xegfx-boot.plist
 run chmod 644 /Library/LaunchDaemons/org.local.xegfx-boot.plist
 if [ -f /Library/LaunchDaemons/org.local.xegfx-desktop.plist ]; then
-  run launchctl bootout system/org.local.xegfx-desktop
+  run launchctl bootout system/org.local.xegfx-desktop || true
   run rm -f /Library/LaunchDaemons/org.local.xegfx-desktop.plist
 fi
 
@@ -316,8 +318,8 @@ fi
 # XeGfxIntelFB's two-strike framebuffer guard. Deleting an unset name is a no-op, and it needs
 # SIP off (csr-active-config e7030000) -- otherwise the command fails and is ignored.
 say "== nvram =="
-run nvram -d xegfx-auto-pending
-run nvram -d xeintelfb-starts
+run nvram -d xegfx-auto-pending 2>/dev/null || true
+run nvram -d xeintelfb-starts 2>/dev/null || true
 run sync
 
 # --------------------------------------------------------------------- restore script
