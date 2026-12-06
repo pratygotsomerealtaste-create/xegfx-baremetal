@@ -45,10 +45,21 @@ K=/System/Library/Kernels/kernel
 KEXTS="XeGfx XeGfxIntelFB XeGfxAccel XeGfxAGDC"
 PLISTBUDDY=${PLISTBUDDY:-/usr/libexec/PlistBuddy}
 DT=""
-declare -A EXPECT=([XeGfx]=0.0.49 [XeGfxIntelFB]=0.21 [XeGfxAccel]=0.9 [XeGfxAGDC]=0.1.1)
-if [ -n "${EXPECT_OVERRIDE:-}" ]; then
-  for kv in $EXPECT_OVERRIDE; do k=${kv%%=*}; v=${kv#*=}; EXPECT[$k]=$v; done
-fi
+# macOS /bin/bash is 3.2: no associative arrays. The expected version per kext is a case
+# statement, with EXPECT_OVERRIDE="k=v k=v" on top.
+EXPECT_OVERRIDE="${EXPECT_OVERRIDE:-}"
+ver_of_override(){ printf '%s\n' $EXPECT_OVERRIDE | awk -F= -v k="$1" '$1 == k {print $2}'; }
+expect_ver(){
+  local ov; ov=$(ver_of_override "$1")
+  if [ -n "$ov" ]; then printf '%s\n' "$ov"; return 0; fi
+  case "$1" in
+    XeGfx) printf '0.0.49\n' ;;
+    XeGfxIntelFB) printf '0.21\n' ;;
+    XeGfxAccel) printf '0.9\n' ;;
+    XeGfxAGDC) printf '0.1.1\n' ;;
+    *) printf '\n' ;;
+  esac
+}
 
 say(){ printf '%s\n' "$*"; }
 # execute the command, or print it verbatim under --dry-run
@@ -110,7 +121,7 @@ say "== payload verification (before anything is touched) =="
 for k in $KEXTS; do
   [ -d "$S/kexts/$k.kext" ] || { say "  missing $k.kext in $S"; exit 1; }
   got=$(ver_of "$S/kexts/$k.kext/Contents/Info.plist")
-  want=${EXPECT[$k]}
+  want=$(expect_ver "$k")
   bin="$S/kexts/$k.kext/Contents/MacOS/$k"
   uuid=$(dwarfdump --uuid "$bin" 2>/dev/null | awk '/UUID:/{printf "%s ", $2}' | tr -d ' ' | sed 's/ $//')
   [ -n "$uuid" ] || uuid="(dwarfdump produced nothing)"
@@ -216,7 +227,7 @@ for k in $KEXTS; do
   run mv "$E/$k.kext.new" "$E/$k.kext"
   run chown -R root:wheel "$E/$k.kext"
   run chmod -R 755 "$E/$k.kext"
-  say "  installed $k ${EXPECT[$k]} -> $E/$k.kext"
+  say "  installed $k $(expect_ver "$k") -> $E/$k.kext"
 done
 # a stale copy left by the old split recipe: kextd must only see the AuxKC one
 run rm -rf "$D/kexts/XeGfx.kext"
