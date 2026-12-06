@@ -2,6 +2,10 @@
 
 Renamed from `XeGfx` on 2026-10-31; the driver and its kexts are still called XeGfx. Old links redirect here.
 
+**Bare-metal install (macOS 15, iGPU `0xa7ab` Raptor Lake-P): see [`baremetal/README.md`](baremetal/README.md)** —
+clone, run `tools/build-macos-stage.sh`, then `baremetal/scripts/install-xegfx-baremetal.sh`. The 224 MB of prebuilt
+userland is a release asset, not a repo file.
+
 Real GPU acceleration for Intel Core Ultra graphics on a Hackintosh. XeGfx gives Meteor Lake and Arrow Lake iGPUs
 Metal and Vulkan on macOS, so the desktop, the Dock's Liquid Glass and your apps draw on the Intel GPU instead of the
 CPU. Apple's drivers stop at Ice Lake and WhateverGreen can't help on Xe, so without a driver like this these machines run
