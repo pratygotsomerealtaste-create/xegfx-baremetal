@@ -1,0 +1,155 @@
+#!/bin/bash
+# xegfx-boot.sh -- bare-metal XeGfx bring-up, run by org.local.xegfx-boot at boot.
+# Order matters: the read-only stage 2 probe and its IORegistry dump first, then stages
+# 3-7, AGDC/K5, publish XeGfxIntelFramebuffer on the live GOP aperture
+# (debug.xeintelfbfb=1), register it with XeGfxAccel (nvaccelfb=1/3), accept
+# WindowServer's frames (nvaccel_iop=1), then restart WindowServer.
+# A run that is not confirmed blocks the next one; a WindowServer crash loop disarms
+# the Metal path before launchd's watchdog can panic.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+D=/Library/XeGfx
+L=$D/boot.log
+mkdir -p "$D"
+exec >>"$L" 2>&1
+log(){ echo "[$(date '+%F %T')] $*"; }
+off(){ touch "$D/autostart-off"; log "autostart OFF: $*  (remove $D/autostart-off to retry)"; sync; exit 0; }
+
+log "boot start (kernel $(uname -r))"
+log "boot-args: $(sysctl -n kern.bootargs 2>/dev/null)"
+[ -e "$D/autostart-off" ] && { log "off ($D/autostart-off exists): nothing done"; exit 0; }
+[ "$(sysctl -n kern.safeboot 2>/dev/null)" = 1 ] && { log "Safe Mode: nothing done"; exit 0; }
+case " $(sysctl -n kern.bootargs) " in *" -xegfxnoauto "*) log "boot-arg -xegfxnoauto: nothing done"; exit 0 ;; esac
+# the install config still has NootedGreen driving the panel; never run the stages on it
+case " $(sysctl -n kern.bootargs) " in *"ngreen"*) log "NootedGreen boot-args (install config): nothing done"; exit 0 ;; esac
+if kextstat 2>/dev/null | grep -i nootedgreen > /dev/null; then log "NootedGreen is loaded (install config): nothing done"; exit 0; fi
+
+# a previous automatic start that was never confirmed (hang, panic, power button)
+if [ "$(nvram xegfx-auto-pending 2>/dev/null | cut -f2)" = 1 ]; then
+  nvram xegfx-auto-pending=0
+  off "the previous automatic start was never confirmed"
+fi
+
+# The base XeGfx.kext is in the AuxKC and loaded by kextd at boot; XeGfxAccel.kext is the
+# only NMXAccel personality. Never load either with `kmutil load -p` here: kexts outside the
+# AuxKC are rejected with Code=27, and a second copy must not race kextd.
+for i in $(seq 1 60); do sysctl -n debug.xegfx_stage > /dev/null 2>&1 && break; sleep 2; done
+if ! sysctl -n debug.xegfx_stage > /dev/null 2>&1; then
+  log "XeGfx sysctls absent: the base is not loaded from the AuxKC (check install.log and kmutil inspect)"
+  exit 1
+fi
+log "XeGfx ready: $(kextstat 2>/dev/null | grep -i watchthelight | tr '\n' ' ')"
+
+# WindowServer must be up (it is restarted below), and nobody may be logged in yet
+for i in $(seq 1 60); do pgrep -x WindowServer > /dev/null && break; sleep 2; done
+cu=$(stat -f %Su /dev/console 2>/dev/null)
+case "$cu" in ""|root|_windowserver|_*) ;; *) log "$cu is logged in: not restarting WindowServer (run the steps by hand)"; exit 0 ;; esac
+
+results(){ sysctl -b debug.xegfx_results 2>/dev/null | od -An -v -t d4 | tr -s ' \n' ' ' | sed 's/^ //'; }
+
+# Read-only first: the console snapshot XeGfxResident published at load, then the read-only
+# stage 2 probe (PLANE_SURF/STRIDE/CTL, the GGTT PTE, BAR0). This is the record the early-boot
+# striation diagnosis needs, and neither of them writes to MMIO, DSM or the GGTT.
+log "console: $(ioreg -l -w0 -r -c XeGfxResident 2>/dev/null | grep -o '"XeGfxConsole" = {[^}]*}' | head -1)"
+stage=$(sysctl -n debug.xegfx_stage 2>/dev/null || echo 0)
+if [ "${stage:-0}" -lt 2 ]; then
+  log "--- stage 2 (read-only probe) ---"
+  sysctl -w debug.xegfx_stage=2 2>&1 | tail -1
+  t=0
+  while [ "$(sysctl -n debug.xegfx_running 2>/dev/null)" != 0 ] && [ $t -lt 150 ]; do sleep 1; t=$((t+1)); done
+  read -r -a A <<< "$(results)"
+  if [ "${A[2]:-0}" != 1 ]; then
+    log "results s0..s7: $(results)"
+    off "read-only probe failed (result ${A[2]:-?})"
+  fi
+fi
+log "probe: $(ioreg -l -w0 -r -c XeGfxResident 2>/dev/null | grep -o '"XeGfxProbe" = {[^}]*}' | head -1)"
+log "framebuffer before stage 4: $(ioreg -l -w0 -r -c XeGfxResident 2>/dev/null | grep -o '"plane-surf-1-a"=[0-9]*' | head -1)"
+case " $(sysctl -n kern.bootargs) " in *" -xegfxprobeonly "*)
+  log "boot-arg -xegfxprobeonly: probe logged, no mutating stages run"; sync; exit 0 ;; esac
+for s in 3 4 5 6 7; do
+  log "--- stage $s ---"
+  sysctl -w debug.xegfx_stage=$s 2>&1 | tail -1
+  t=0
+  while [ "$(sysctl -n debug.xegfx_running 2>/dev/null)" != 0 ] && [ $t -lt 150 ]; do sleep 1; t=$((t+1)); done
+  log "  stage$s waited=${t}s running=$(sysctl -n debug.xegfx_running 2>/dev/null) progress=$(sysctl -n debug.xegfx_progress 2>/dev/null)"
+  read -r -a A <<< "$(results)"
+  if [ "${A[$s]:-0}" != 1 ]; then
+    log "results s0..s7: $(results)"
+    log "stage $s failed; fbmove: $(ioreg -l -w0 -r 2>/dev/null | grep -o '"xegfx-fbmove" = "[^"]*"' | head -1)"
+    off "stage $s failed (result ${A[$s]:-?})"
+  fi
+done
+log "results s0..s7: $(results)"
+log "fbmove: $(ioreg -l -w0 -r 2>/dev/null | grep -o '"xegfx-fbmove" = "[^"]*"' | head -1)"
+
+# AGDC: CoreDisplay's display-link query needs the panel timing (K5)
+log "AGDC up"
+sysctl -w debug.xegfx_agdc=1 2>&1 | tail -1
+for i in $(seq 1 20); do [ "$(sysctl -n debug.xegfx_agdc 2>/dev/null)" = 1 ] && break; sleep 0.5; done
+[ "$(sysctl -n debug.xegfx_agdc 2>/dev/null)" = 1 ] || off "AGDC did not come up (debug.xegfx_agdc=$(sysctl -n debug.xegfx_agdc 2>/dev/null))"
+sysctl -w debug.xegfx_agdc_k5=1 2>&1 | tail -1
+[ "$(sysctl -n debug.xegfx_agdc_k5 2>/dev/null)" = 1 ] || off "AGDC K5 did not stay 1"
+
+# Publish the framebuffer on the live GOP aperture, then wait for WindowServer to open it
+log "publishing XeGfxIntelFramebuffer on the live GOP aperture"
+sysctl -w debug.xeintelfbfb=1 2>&1 | tail -1
+for i in $(seq 1 60); do ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -F 'display0' > /dev/null && break; sleep 2; done
+if ! ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -F 'display0' > /dev/null; then
+  log "the panel did not reach XeGfxIntelFramebuffer in 2 minutes"
+  log "  nvram xeintelfb-starts=$(nvram xeintelfb-starts 2>/dev/null | cut -f2)"
+  off "no display0 on XeGfxIntelFramebuffer"
+fi
+log "framebuffer: $(ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -E '\+-o |published' | head -3 | tr '\n' ' ')"
+nvram xeintelfb-starts=%00 2>/dev/null
+
+# Register the framebuffer with the accelerator, then open the scanout pipe
+log "registering the boot framebuffer with XeGfxAccel"
+sysctl -w debug.nvaccelfb=1 2>&1 | tail -1
+sleep 1
+sysctl -w debug.nvaccelfb=3 2>&1 | tail -1
+sleep 1
+[ "$(sysctl -n debug.nvaccelfb 2>/dev/null)" = 1 ] || off "the accelerator is not armed (debug.nvaccelfb=$(sysctl -n debug.nvaccelfb 2>/dev/null))"
+log "accepting WindowServer's frames"
+sysctl -w debug.nvaccel_iop=1 2>&1 | tail -1
+[ "$(sysctl -n debug.nvaccel_iop 2>/dev/null)" = 1 ] || off "debug.nvaccel_iop did not stay 1"
+{ sysctl debug.nvaccelfb debug.nvaccel_iop debug.xegfx_agdc debug.xegfx_agdc_k5 debug.xegfx_stage 2>&1
+  ioreg -l -w0 -r -c NMXAccel 2>/dev/null; } > "$D/state-before-restart.txt" 2>&1
+
+# crash-loop guard: deny WindowServer the Intel GPU if it keeps restarting
+G=$D/guard.log
+cat > "$D/guard.sh" <<'GUARD'
+#!/bin/bash
+AL=/Library/GPUBundles/nvmtl-allow.txt; G=$1; last=$(pgrep -x WindowServer | head -1); starts=0
+echo "$(date +%T) guard up, WindowServer pid $last" >> "$G"
+for i in $(seq 1 600); do
+  sleep 1; now=$(pgrep -x WindowServer | head -1)
+  if [ -n "$now" ] && [ "$now" != "$last" ]; then starts=$((starts+1)); echo "$(date +%T) WindowServer start #$starts (pid $now)" >> "$G"; last=$now; fi
+  if [ $starts -gt 2 ]; then
+    printf '# disarmed by the xegfx-boot crash-loop guard %s: WindowServer restarted %d times\n-WindowServer\n' "$(date)" $starts > "$AL"
+    echo "$(date +%T) CRASH LOOP: allow-list set to -WindowServer; the next WindowServer runs on the software path" >> "$G"; sync; exit 0
+  fi
+done
+echo "$(date +%T) guard done: $starts WindowServer start(s) in 10 minutes" >> "$G"; sync
+GUARD
+chmod 755 "$D/guard.sh"
+nohup bash "$D/guard.sh" "$G" > /dev/null 2>&1 < /dev/null &
+disown
+
+nvram xegfx-auto-pending=1
+log "restarting WindowServer"
+old=$(pgrep -x WindowServer | head -1)
+killall WindowServer
+sleep 5
+[ "$(pgrep -x WindowServer | head -1)" != "$old" ] || launchctl kickstart -k system/com.apple.WindowServer
+
+sleep 180
+frames=$(sysctl -n debug.nvaccel_iop_ok_h4 2>/dev/null); frames=${frames:-0}
+starts=$(grep -c 'WindowServer start #' "$G" 2>/dev/null); starts=${starts:-0}
+if [ "${frames:-0}" -gt 0 ] && [ "${starts:-0}" -le 1 ]; then
+  nvram xegfx-auto-pending=0
+  log "confirmed: $frames frames on the panel, $starts WindowServer start(s)"
+else
+  nvram xegfx-auto-pending=0
+  off "not confirmed after 3 minutes: $frames frames on the panel, $starts WindowServer start(s)"
+fi
+sync

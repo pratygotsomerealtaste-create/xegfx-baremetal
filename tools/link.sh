@@ -18,7 +18,13 @@ for cpp in "$ROOT"/shim/src/xnu/*.cpp; do
 done
 # firmware linked into the binary, so no daemon round trip is needed (empty table without linux-firmware)
 FW=${XEGFX_FW:-$HOME/src/xe-src/linux-firmware}
-FWS="mtl_guc_70.bin"
+# LAB (MACOSVM, 8086:a7ab RPL-P): 0xA7AB is in INTEL_RPLP_IDS -> i915_pci.c maps RPLP to
+# adl_p_info (PLATFORM(INTEL_ALDERLAKE_P)) -> intel_uc_fw.c requests "i915/adlp_guc_70.bin"
+# (MAKE_GUC_FW_PATH_MAJOR), NOT mtl_guc_70.bin. MTL GuC would fail stage 4 on RPL-P.
+# LAB HuC: ALDERLAKE_P requests huc_raw(tgl) -> "i915/tgl_huc.bin" first, and
+# intel_uc_init_hw stalls there without it (xegfx_progress 1551 = SYSINIT pass 1 entry 51).
+# v7.9.3, same CSS header layout as the GuC blob.
+FWS="adlp_guc_70.bin tgl_huc.bin"
 { printf '.section __DATA,__const\n.p2align 3\n.globl _xg_fw_embedded\n_xg_fw_embedded:\n'
   i=0; for f in $FWS; do [ -f "$FW/$f" ] || continue
     printf '.quad n%d, d%d, e%d - d%d\n' $i $i $i $i; i=$((i+1)); done
@@ -28,6 +34,7 @@ FWS="mtl_guc_70.bin"
 } > "$O/xg_fwblob.S"
 xcrun clang -arch x86_64 -mmacosx-version-min=15.0 -c "$O/xg_fwblob.S" -o "$O/xg_fwblob.o"
 B="$ROOT/out/XeGfx.kext/Contents"; rm -rf "$ROOT/out/XeGfx.kext"; mkdir -p "$B/MacOS"
+
 find "$ROOT/out/obj" -name '*.o' > "$O/objs.txt"
 xcrun clang++ -arch x86_64 -mmacosx-version-min=15.0 -fapple-kext -nostdlib -Xlinker -kext -lkmodc++ -lkmod -lcc_kext \
   -Xlinker -filelist -Xlinker "$O/objs.txt" "$O/xg_stubs.o" "$O/xg_fwblob.o" "$O"/*.cpp.o -o "$B/MacOS/XeGfx" 2> "$O/ld.txt" || {
@@ -35,9 +42,10 @@ xcrun clang++ -arch x86_64 -mmacosx-version-min=15.0 -fapple-kext -nostdlib -Xli
 cp "$ROOT/kext/Info.plist" "$B/Info.plist"
 # GuC only for now: HuC and GSC need MEI (none on macOS), DMC only matters once i915 owns the display.
 # Blobs come from linux-firmware (LICENSE.i915, redistributable) and are not in this repo.
-if [ -f "$FW/mtl_guc_70.bin" ]; then
+if [ -f "$FW/adlp_guc_70.bin" ]; then
   mkdir -p "$B/Resources"
-  cp "$FW/mtl_guc_70.bin" "$FW/LICENSE.i915" "$B/Resources/"
+  cp "$FW/adlp_guc_70.bin" "$B/Resources/"
+  [ -f "$FW/LICENSE.i915" ] && cp "$FW/LICENSE.i915" "$B/Resources/"
 fi
 codesign -s - -f "$ROOT/out/XeGfx.kext" >/dev/null 2>&1 || true
 echo "XeGfx.kext $(stat -f %z "$B/MacOS/XeGfx") B"

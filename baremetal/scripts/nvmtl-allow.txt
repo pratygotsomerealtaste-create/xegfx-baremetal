@@ -1,0 +1,4 @@
+# Intel GPU (XeGfx) Metal plugin: which processes get the Intel Metal device.
+# "!name" = only once the accelerator is armed (debug.nvaccelfb reads 1).
+!WindowServer
+!Terminal

@@ -63,6 +63,7 @@ enum {
 	FBR_BAD_SIZE = -4,
 	FBR_NO_TARGET = -5,
 	FBR_NO_LATCH = -6,		/* the panel did not take the new surface; the old one was restored */
+	FBR_TILED = -7,			/* PLANE_CTL tiling is not linear: stride*64 is not a byte pitch */
 };
 
 struct fbr_result {
@@ -87,6 +88,29 @@ static inline volatile u64 *fbr_gtt(volatile u8 *bar) { return (volatile u64 *)(
  * (2026-11-02: the second boot found 0x80000000 taken by its own copy and used 0x40000000)
  */
 static int fbr_overlaps(u32 a, u32 an, u32 b, u32 bn) { return a < b + bn && b < a + an; }
+
+/* PLANE_CTL_1_A tiling, bits 12:10 (i915 PLANE_CTL_TILED): 0 linear, 1 Tile-X, 4 Gen12 Tile-Y.
+   2,3,5,6,7 have no known stride unit and are refused rather than guessed at. */
+static inline u32 fbr_tile_of_ctl(u32 ctl) { return (ctl >> 10) & 7u; }
+static inline u32 fbr_tile_stride_unit(u32 tile)
+{
+	switch (tile) {
+	case 1: return 512u;	/* Tile-X: 512 bytes per row, 8 rows per tile */
+	case 4: return 128u;	/* Gen12 Tile-Y: 128 bytes per row, 32 rows per tile */
+	case 0: return 64u;	/* linear: PLANE_STRIDE is in 64-byte units */
+	default: return 0u;	/* unknown */
+	}
+}
+static inline u32 fbr_tile_row_align(u32 tile) { return tile == 1 ? 8u : tile == 4 ? 32u : tile == 0 ? 1u : 0u; }
+/* The surface's byte size: stride units times the unit, times the height rounded up to whole tiles. */
+static inline u64 fbr_surface_size(u32 tile, u32 stride_units, u32 height)
+{
+	u32 unit = fbr_tile_stride_unit(tile), rows = fbr_tile_row_align(tile);
+
+	if (!unit || !stride_units || !height)
+		return 0;
+	return (u64)stride_units * unit * (((u64)height + rows - 1u) & ~(u64)(rows - 1u));
+}
 
 static int fbr_target_free(volatile u64 *g, u32 t, u32 pages, u32 src)
 {
@@ -114,9 +138,9 @@ static int fbr_target_free(volatile u64 *g, u32 t, u32 pages, u32 src)
 
 /* a reclaimed target must stay clear of every surface the display engine reads: each enabled universal plane and the
    cursor of each enabled pipe A-D (pipe stride 0x1000, plane stride 0x100, as i915's _PIPE() and _PLANE() for display
-   14). Pipe A's own surface is the source and is checked too. A plane's size is exact only for a linear surface, which
-   is all the firmware leaves on at stage 4: stride is read as 64-byte units, and a tiled plane's stride counts wider
-   tiles, so its size comes out too small. The cursor is taken at its largest size. */
+   14). Pipe A's own surface is the source and is checked too. Each plane's byte size comes from its own tiling (see
+   fbr_surface_size); an unknown tiling field is treated as occupying the target. The cursor is taken at its largest
+   size. */
 static int fbr_target_scanned(volatile u8 *bar, u32 t, u32 pages)
 {
 	u32 p, n, s, stride, h;
@@ -129,11 +153,20 @@ static int fbr_target_scanned(volatile u8 *bar, u32 t, u32 pages)
 
 			if (!(fbr_rd(bar, REG_PLANE_CTL_1A + o) & 0x80000000u))
 				continue;
-			s = fbr_rd(bar, REG_PLANE_SURF_1A + o) >> 12;
-			stride = fbr_rd(bar, REG_PLANE_STRIDE_1A + o) & 0x7ffu;
-			h = ((fbr_rd(bar, REG_PLANE_SIZE_1A + o) >> 16) & 0xffffu) + 1;
-			if (fbr_overlaps(t, pages, s, (u32)(((u64)stride * 64 * h + 0xfff) >> 12)))
-				return 1;
+			/* STRIDE unit comes from the tiling field: 64 bytes linear, 512 for Tile-X,
+			   128 for Gen12 Tile-Y (fbr_tile_stride_unit); an unknown field is treated as
+			   occupying the target rather than shrinking the range by the wrong unit. */
+			{
+				u32 ctl = fbr_rd(bar, REG_PLANE_CTL_1A + o), tile = fbr_tile_of_ctl(ctl);
+
+				if (!fbr_tile_stride_unit(tile))
+					return 1;
+				s = fbr_rd(bar, REG_PLANE_SURF_1A + o) >> 12;
+				stride = fbr_rd(bar, REG_PLANE_STRIDE_1A + o) & 0x7ffu;
+				h = ((fbr_rd(bar, REG_PLANE_SIZE_1A + o) >> 16) & 0xffffu) + 1;
+				if (fbr_overlaps(t, pages, s, (u32)((fbr_surface_size(tile, stride, h) + 0xfff) >> 12)))
+					return 1;
+			}
 		}
 		if ((fbr_rd(bar, REG_CUR_CTL_A + p * 0x1000u) & 0x3fu) &&
 		    fbr_overlaps(t, pages, fbr_rd(bar, REG_CUR_BASE_A + p * 0x1000u) >> 12, FBR_CUR_PAGES))
@@ -161,7 +194,7 @@ static int fbr_wait_live(volatile u8 *bar, u32 want)
 static int fbr_run(volatile u8 *bar, int mode, struct fbr_result *r)
 {
 	volatile u64 *g = fbr_gtt(bar);
-	u32 surfreg, surf, stride, h, src, t = 0, i, k;
+	u32 surfreg, surf, stride, h, src, t = 0, i, k, tile;
 	u64 size;
 
 	r->status = 0; r->old_surf = 0; r->new_surf = 0; r->pages = 0; r->size = 0; r->reclaimed = 0;
@@ -171,20 +204,25 @@ static int fbr_run(volatile u8 *bar, int mode, struct fbr_result *r)
 		return r->status = FBR_PIPE_OFF;
 	if (!(fbr_rd(bar, REG_PLANE_CTL_1A) & 0x80000000u))
 		return r->status = FBR_PLANE_OFF;
+	tile = fbr_tile_of_ctl(fbr_rd(bar, REG_PLANE_CTL_1A));
 	surfreg = fbr_rd(bar, REG_PLANE_SURF_1A);
 	surf = surfreg & ~0xfffu;
-	stride = fbr_rd(bar, REG_PLANE_STRIDE_1A) & 0x7ffu;	/* linear: 64-byte units, as XeGfx reads it */
+	stride = fbr_rd(bar, REG_PLANE_STRIDE_1A) & 0x7ffu;	/* 64-byte units linear, 512/128 for X/Y-tile */
 	h = ((fbr_rd(bar, REG_PLANE_SIZE_1A) >> 16) & 0xffffu) + 1;
-	size = (u64)stride * 64 * h;
+	size = fbr_surface_size(tile, stride, h);
 	r->old_surf = surf;
 	r->size = size;
-	if (stride == 0 || size > FB_MAX_SIZE || (u64)surf + size > GGTT_SIZE)
+	if (!size || size > FB_MAX_SIZE || (u64)surf + size > GGTT_SIZE)
 		return r->status = FBR_BAD_SIZE;
 	r->pages = (u32)((size + 0xfff) >> 12);
 	/* only a surface that crosses GUC_GGTT_TOP is moved: one that ends below it is left to reserve_bootfb, and one
 	   that starts at or above it is i915's own GuC-top reservation */
 	if (surf >= GUC_GGTT_TOP || (u64)surf + size <= GUC_GGTT_TOP)
 		return r->status = FBR_NOT_NEEDED;
+	/* A tiled surface that does cross the GuC top cannot be relocated: its byte pitch is
+	   STRIDE in tile units, so the copies below would carry the wrong number of entries. */
+	if (tile)
+		return r->status = FBR_TILED;
 	src = surf >> 12;
 	for (i = 0; i < r->pages; i++)
 		if (!(g[src + i] & 1))

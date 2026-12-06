@@ -1,2 +1,5 @@
 out/
 shim/fbsd/
+
+# the rebuilt stage payload is a release asset, not a repo file
+baremetal/stage/

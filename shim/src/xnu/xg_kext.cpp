@@ -3,13 +3,14 @@
  *   sysctl debug.xegfx_stage=N runs every stage up to N that has not run yet (1 shim, 2 read-only GPU probe,
  *   3 bus and DMA, 4 drm/i915 SYSINITs and a GT health check, 5 one request on every engine,
  *   6 every engine writes a dword the CPU reads back, 7 set nmxgpu-claimed for the Metal accelerator). debug.xegfx_env sets tunables for the stages (overrides boot-args).
- * Nothing loads it at boot: its one personality waits for the XeGfxArm resource, which _start publishes after a
- * manual `kmutil load -b org.watchthelight.XeGfx`. There is no PCI personality: the shim finds the GPU in the registry. A stage that runs longer than
+ * The base loads from the AuxKC at boot and stays idle: its one personality matches IOResources/IOKit, so kextd loads
+ * it without a runtime `kmutil load`. There is no PCI personality: the shim finds the GPU in the registry. A stage that runs longer than
  * debug.xegfx_wdog seconds panics on purpose, so a stall becomes a panic report and an automatic reboot.
  * <wtl> project: xegfx | author: watchthelight </wtl>
  */
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
+#include <IOKit/IOPlatformExpert.h>
 #include <IOKit/IONVRAM.h>
 #include <IOKit/pci/IOPCIDevice.h>
 #include <architecture/i386/pio.h>
@@ -33,7 +34,7 @@ void xg_newbus_dump(void);
 void xg_unimpl(const char *name) __attribute__((__noreturn__));
 kern_return_t _start(kmod_info_t *ki, void *d);
 kern_return_t _stop(kmod_info_t *ki, void *d);
-KMOD_EXPLICIT_DECL(org.watchthelight.XeGfx, "0.0.32", _start, _stop)
+KMOD_EXPLICIT_DECL(org.watchthelight.XeGfx, "0.0.49", _start, _stop)
 char xg_env[512];
 int xg_progress;	/* last breadcrumb a running stage reached; the guard journals it */
 extern unsigned int xg_pci_irqs;
@@ -137,12 +138,16 @@ static size_t gLogLen;
 static IOSimpleLock *gLogLock;
 static IOLock *gSnapLock;	/* GGTT entry behind PLANE_SURF_1_A at probe time, 0 if unknown */
 
+static void xg_console_snapshot(void);
+
 bool
 XeGfxResident::start(IOService *provider)
 {
 	if (!IOService::start(provider))
 		return false;
 	gResident = this;
+	/* Read-only PE_Video snapshot: the active GOP aperture, before any stage touches the GPU. */
+	xg_console_snapshot();
 	registerService();
 	return true;
 }
@@ -192,6 +197,38 @@ xg_put(OSDictionary *d, const char *k, uint64_t v, int bits = 32)
 	if (n) {
 		d->setObject(k, n);
 		n->release();
+	}
+}
+
+/* Passive: copies the platform's PE_Video (no BAR mapping, no register access). This is the
+ * firmware's live scan-out range at kext load, the range the boot script must protect. */
+static void
+xg_console_snapshot(void)
+{
+	PE_Video v;
+	IOPlatformExpert *pe = IOService::getPlatform();
+	IOReturn rc = kIOReturnUnsupported;
+
+	bzero(&v, sizeof(v));
+	if (pe)
+		rc = pe->getConsoleInfo(&v);
+	IOLog("XeGfx: console info ret %d base 0x%llx len 0x%llx %ux%u row %u depth %u\n",
+	    (int)rc, (unsigned long long)v.v_baseAddr, (unsigned long long)v.v_length,
+	    (unsigned)v.v_width, (unsigned)v.v_height, (unsigned)v.v_rowBytes, (unsigned)v.v_depth);
+	if (gResident) {
+		OSDictionary *d = OSDictionary::withCapacity(8);
+
+		if (d) {
+			xg_put(d, "result", (uint32_t)rc);
+			xg_put(d, "base", v.v_baseAddr, 64);
+			xg_put(d, "length", v.v_length, 64);
+			xg_put(d, "width", v.v_width);
+			xg_put(d, "height", v.v_height);
+			xg_put(d, "rowbytes", v.v_rowBytes);
+			xg_put(d, "depth", v.v_depth, 8);
+			gResident->setProperty("XeGfxConsole", d);
+			d->release();
+		}
 	}
 }
 
@@ -272,16 +309,34 @@ xg_probe(void)
 				xg_put(d, e.k, r[e.off / 4]);
 			gPipeLit = (r[0x70008 / 4] & 0x80000000u) != 0;
 			xg_put(d, "pipe-a-lit", gPipeLit, 8);
-			if (mm->getLength() >= 16ull << 20) {
-				uint32_t surf = r[0x7019c / 4] & ~0xfffu;
-				volatile uint64_t *gtt = (volatile uint64_t *)(mm->getVirtualAddress() + (8ull << 20));
-				gSurfPte = gtt[surf >> 12];
-				xg_put(d, "ggtt-pte-surf", gSurfPte, 64);
-				if (gPipeLit && (gSurfPte & 1)) {
-					/* linear stride is in 64-byte units; PLANE_SIZE holds height - 1 in bits 31:16 */
-					xg_boot_fb_phys = gSurfPte & 0x3ffffffff000ull;	/* GEN12_GGTT_PTE_ADDR_MASK */
-					xg_boot_fb_size = (uint64_t)(r[0x70188 / 4] & 0x7ff) * 64 * ((r[0x70190 / 4] >> 16) + 1);
-					xg_put(d, "boot-fb-size", xg_boot_fb_size, 64);
+			{
+				const uint32_t pctl = r[0x70180 / 4];
+				const uint32_t tile = fbr_tile_of_ctl(pctl);
+				const uint32_t units = r[0x70188 / 4] & 0x7ffu;
+				const uint32_t height = ((r[0x70190 / 4] >> 16) & 0xffffu) + 1u;	/* PLANE_SIZE: height - 1 */
+				const uint32_t rowbytes = units * fbr_tile_stride_unit(tile);
+				const u64 fb_size = fbr_surface_size(tile, units, height);
+
+				xg_put(d, "plane-linear", tile == 0, 8);
+				xg_put(d, "plane-tiling", tile, 8);
+				xg_put(d, "plane-stride-bytes", rowbytes, 32);
+				xg_put(d, "plane-height", height, 32);
+				xg_put(d, "plane-stride-aligned", rowbytes != 0 && (rowbytes & 63u) == 0, 8);
+				xg_put(d, "plane-fb-size", fb_size, 64);
+				if (mm->getLength() >= 16ull << 20) {
+					uint32_t surf = r[0x7019c / 4] & ~0xfffu;
+					volatile uint64_t *gtt = (volatile uint64_t *)(mm->getVirtualAddress() + (8ull << 20));
+					gSurfPte = gtt[surf >> 12];
+					xg_put(d, "ggtt-pte-surf", gSurfPte, 64);
+					/* Linear and tiled alike: the boot image must be reserved (i915_gem_stolen.c
+					 * xg_stolen_start starts the DSM allocator after it, and stage 4 pins the
+					 * GGTT range), otherwise the first allocation lands in the panel's scan-out. */
+					if (gPipeLit && fb_size && (gSurfPte & 1)) {
+						xg_boot_fb_phys = gSurfPte & 0x3ffffffff000ull;	/* GEN12_GGTT_PTE_ADDR_MASK */
+						xg_boot_fb_size = fb_size;
+						xg_put(d, "boot-fb-size", xg_boot_fb_size, 64);
+						xg_put(d, "boot-fb-phys", xg_boot_fb_phys, 64);
+					}
 				}
 			}
 			mm->release();
@@ -464,7 +519,7 @@ xg_store_check(void)
 	return rc;
 }
 
-/* stage 4's framebuffer move: statuses of its own, clear of fbr_run's -1..-6 so debug.xegfx_results can tell them apart */
+/* stage 4's framebuffer move: statuses of its own, clear of fbr_run's -1..-7 so debug.xegfx_results can tell them apart */
 #define XG_FBMOVE_MEM_OFF	(-80)	/* the iGPU's memory decoding is off */
 #define XG_FBMOVE_NO_BAR0	(-81)	/* BAR0 (registers and GGTT) did not map, or is shorter than 16 MiB */
 
@@ -509,11 +564,24 @@ xg_fbmove_stage4(void)
 		/* no framebuffer to move: stage 4 goes on as before, its reserve step is skipped as before */
 		break;
 	default:
-		rc = r.status;	/* NO_TARGET, NO_LATCH: the framebuffer stays in the GuC area, so i915 must not start */
+		rc = r.status;	/* NO_TARGET, NO_LATCH, TILED: the framebuffer stays in the GuC area, so i915 must not start */
 		break;
 	}
-	snprintf(buf, sizeof(buf), "stage 4 boot framebuffer move: status %d, surf 0x%x -> 0x%x, size 0x%llx, pages %u%s",
-	         r.status, r.old_surf, r.new_surf, r.size, r.pages, r.reclaimed ? " (reclaimed)" : "");
+	/* Stage 2 normally filled these. If the script or a manual run skipped it, take them from
+	   the PTE the plane scans now, so the stolen allocator still starts after the boot image. */
+	if (r.status == FBR_MOVED || r.status == FBR_NOT_NEEDED) {
+		uint32_t surf = (r.status == FBR_MOVED) ? r.new_surf : r.old_surf;
+		volatile uint64_t *gtt = (volatile uint64_t *)((volatile uint8_t *)mm->getVirtualAddress() + (8ull << 20));
+		uint64_t pte = gtt[surf >> 12];
+
+		if ((pte & 1) && r.size) {
+			xg_boot_fb_phys = pte & 0x3ffffffff000ull;	/* GEN12_GGTT_PTE_ADDR_MASK */
+			xg_boot_fb_size = r.size;
+		}
+	}
+	snprintf(buf, sizeof(buf), "stage 4 boot framebuffer move: status %d, surf 0x%x -> 0x%x, size 0x%llx, "
+	         "phys 0x%llx, pages %u%s", r.status, r.old_surf, r.new_surf, r.size,
+	         xg_boot_fb_phys, r.pages, r.reclaimed ? " (reclaimed)" : "");
 	IOLog("XeGfx: %s\n", buf);
 	gpu->setProperty("xegfx-fbmove", buf);
 	mm->release();
@@ -1003,7 +1071,6 @@ _start(kmod_info_t *ki, void *)
 	strlcpy(xg_env, "compat.linuxkpi.i915_disable_display=1 compat.linuxkpi.i915_enable_guc=3", sizeof(xg_env));
 	for (auto *o : gOids)
 		sysctl_register_oid(o);
-	IOService::publishResource("XeGfxArm");
 	return KERN_SUCCESS;
 }
 

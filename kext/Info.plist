@@ -13,9 +13,9 @@
 	<key>CFBundlePackageType</key>
 	<string>KEXT</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.0.48</string>
+	<string>0.0.49</string>
 	<key>CFBundleVersion</key>
-	<string>0.0.48</string>
+	<string>0.0.49</string>
 	<key>IOKitPersonalities</key>
 	<dict>
 		<key>XeGfxResident</key>
@@ -29,13 +29,22 @@
 			<key>IOProviderClass</key>
 			<string>IOResources</string>
 			<key>IOResourceMatch</key>
-			<string>XeGfxArm</string>
+			<string>IOKit</string>
 		</dict>
 	</dict>
 	<key>OSBundleLibraries</key>
 	<dict>
 		<key>com.apple.driver.AppleACPIPlatform</key>
 		<string>6.1</string>
+		<!-- LAB: IOAcceleratorFamily2 / IOGraphicsFamily / IOSurface are deliberately
+		     NOT declared here. OpenCore parses OSBundleLibraries (confirmed: those key
+		     names are in OpenCore.efi) and only resolves them against the kexts listed
+		     in BootKernelExtensions.kc's __PRELINK_INFO. Those three live in
+		     SystemKernelExtensions.kc / the AuxKC, so declaring them makes OpenCore
+		     abort the whole kext with:
+		       OC: Prelinked injection XeGfx.kext () - Invalid Parameter
+		     The kext still links fine at load time; macOS loads those bundles anyway.
+		     Keep this list to BootKC-resident deps + the com.apple.kpi.* set. -->
 		<key>com.apple.iokit.IOPCIFamily</key>
 		<string>1.0.0</string>
 		<key>com.apple.kpi.bsd</key>

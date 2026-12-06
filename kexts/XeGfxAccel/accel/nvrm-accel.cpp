@@ -875,16 +875,20 @@ public:
             // composites here once debug.nvaccelfb=1 registered it; frames reach the panel through the CPU copy path
             nvaccelInstallSysctl();
             gNvHeadless = 0;
-            ALOG("Intel accelerator over XeGfx: watching for NMIntelFB (head 4); register with sysctl debug.nvaccelfb=1");
-            if (OSDictionary *im = serviceMatching("NMIntelFB")) {
+            // LAB: watch for OUR framebuffer, not NMIntelFB. The classifier used to slot NMIntelFB as head 4 and,
+            // as a fallback, Apple's IONDRVFramebuffer stub. The fallback was the panic: Apple's stub has no
+            // current mode and answers nothing to getPixelInformation, so deliverModeChange() ->
+            // IOAccelLegacyDisplayPipe::displayModeDidChange() -> IOFramebuffer::getAttributeExt read NULL+0x120
+            // (CR2 0x120) every time. XeGfxIntelFramebuffer answers mode and pixel information itself (see
+            // kexts/XeGfxIntelFB/intelfb.cpp), so only it is slotted. Nothing else is watched, so nothing can be
+            // handed a framebuffer that cannot describe its scanout.
+            ALOG("Intel accelerator over XeGfx: watching for XeGfxIntelFramebuffer (head 4); register with sysctl debug.nvaccelfb=1");
+            if (OSDictionary *im = serviceMatching("XeGfxIntelFramebuffer")) {
                 fIntelNote = addMatchingNotification(gIOFirstPublishNotification, im, &NVAccel::fbPublished, this, nullptr, 0);
                 im->release();
             }
-            // without NMIntelFB the panel stays on Apple's boot framebuffer (IONDRVFramebuffer) on this same iGPU
-            if (OSDictionary *bm = serviceMatching("IONDRVFramebuffer")) {
-                fBootNote = addMatchingNotification(gIOFirstPublishNotification, bm, &NVAccel::fbPublished, this, nullptr, 0);
-                bm->release();
-            }
+            // The IONDRVFramebuffer fallback above is intentionally NOT kept: it is the crash. If
+            // debug.xeintelfbfb was never written there is simply no head 4, which is the safe outcome.
             OSDictionary *fbm = nullptr;
 #elif defined(NMX_ACCEL)
             // AMD/Intel: the Metal device is for apps; WindowServer draws into NMXGPU's framebuffer, and the plugin copies

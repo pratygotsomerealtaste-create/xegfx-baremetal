@@ -13,28 +13,29 @@
 	<key>CFBundlePackageType</key>
 	<string>KEXT</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.10</string>
+	<string>0.21</string>
 	<key>CFBundleVersion</key>
-	<string>0.10</string>
+	<string>0.21</string>
 	<key>IOKitPersonalities</key>
 	<dict>
-		<key>XeGfxIntelFramebuffer</key>
+		<key>XeGfxIntelFBLoader</key>
 		<dict>
 			<key>CFBundleIdentifier</key>
 			<string>org.watchthelight.XeGfxIntelFB</string>
 			<key>IOClass</key>
-			<string>XeGfxIntelFramebuffer</string>
+			<string>XeGfxIntelFBLoader</string>
 			<key>IOMatchCategory</key>
-			<string>IOFramebuffer</string>
-			<key>IONameMatch</key>
-			<string>display</string>
+			<string>XeGfxIntelFBLoader</string>
 			<key>IOPCIMatch</key>
-			<string>0x7d678086</string>
+			<string>0xa7ab8086</string>
 			<key>IOProbeScore</key>
-			<integer>20001</integer>
+			<integer>0</integer>
 			<key>IOProviderClass</key>
 			<string>IOPCIDevice</string>
 		</dict>
+		<!-- 0.17: no XeGfxIntelFramebuffer IOPCIDevice personality. Apple's IONDRVFramebuffer already owns the
+		     IOFramebuffer slot on 0xa7ab8086, so a second PCI match can never be probed. XeGfxIntelFBLoader
+		     publishes the framebuffer as a child nub when debug.xeintelfbfb=1 is written after stage 7. -->
 	</dict>
 	<key>OSBundleLibraries</key>
 	<dict>
