@@ -65,7 +65,7 @@ SRC_TAR=$(pick_src_tar) || exit 1
 [ -f "$SRC_TAR" ] || { echo "STOP: no $ASSET to rebuild from (tried $STAGE_TAR, $ESP, $REPO_PAYLOAD and $GH_REPO)"; exit 1; }
 
 echo "== build =="
-"$ROOT/tools/link.sh" || { echo "link.sh failed (XeGfx.kext)"; exit 1; }
+"$ROOT/build/build_xegfx.sh" || { echo "build_xegfx.sh failed (XeGfx.kext)"; exit 1; }
 [ -d "$ACCEL" ] || { echo "STOP: $ACCEL missing; export OUTROOT=<dir> (default ~/src/XeGfx-build/kexts)"; exit 1; }
 [ -d "$INTELFB" ] || { echo "STOP: $INTELFB missing; export OUTROOT=<dir>"; exit 1; }
 "$ROOT/build/build_xegfxaccel.sh" || { echo "build_xegfxaccel.sh failed"; exit 1; }
