@@ -194,6 +194,18 @@ if [ "${frames:-0}" -gt 0 ] && [ "${starts:-0}" -le 1 ]; then
 else
   noframes_diag
   nvram xegfx-auto-pending=0
-  off "not confirmed after 3 minutes: $frames frames on the panel, $starts WindowServer start(s) (see $D/diag-noframes.log)"
+  log "autostart OFF: not confirmed after 3 minutes: $frames frames on the panel, $starts WindowServer start(s) (see $D/diag-noframes.log)"
+  touch "$D/autostart-off"
 fi
 sync
+# The run is over, so let the guest power off: nothing here ever tells the VM to stop, so QEMU
+# used to idle at the login window until SESSION_MAX expired and force-killed it -- an unclean
+# guest death that leaves the qcow2 overlay inconsistent. This block is only reached from a run
+# that did real work; the early-exit paths above (autostart-off, NootedGreen, a logged-in user)
+# are ordinary boots and return before it, so they keep the VM up. XEGFX_KEEPUP=1 in the guest's
+# environment keeps this one up too, to inspect a run without rebooting.
+if [ "${XEGFX_KEEPUP:-}" != 1 ]; then
+  log "run complete; powering the guest off so the overlay is written cleanly"
+  sync; shutdown -h now
+fi
+log "keep-up requested (XEGFX_KEEPUP=1): the guest stays up"
