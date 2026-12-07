@@ -1,8 +1,8 @@
 #!/bin/bash
 # xegfx-boot.sh -- bare-metal XeGfx bring-up, run by org.local.xegfx-boot at boot.
 # Order matters: the read-only stage 2 probe and its IORegistry dump first, then stages
-# 3-7, AGDC/K5, publish XeGfxIntelFramebuffer on the live GOP aperture
-# (debug.xeintelfbfb=1), register it with XeGfxAccel (nvaccelfb=1/3), accept
+# 3-7, publish XeGfxIntelFramebuffer on the live GOP aperture (debug.xeintelfbfb=1),
+# bring AGDC/K5 up against that framebuffer, register it with XeGfxAccel (nvaccelfb=1/3), accept
 # WindowServer's frames (nvaccel_iop=1), then restart WindowServer.
 # A run that is not confirmed blocks the next one; a WindowServer crash loop disarms
 # the Metal path before launchd's watchdog can panic.
@@ -82,25 +82,31 @@ done
 log "results s0..s7: $(results)"
 log "fbmove: $(ioreg -l -w0 -r 2>/dev/null | grep -o '"xegfx-fbmove" = "[^"]*"' | head -1)"
 
-# AGDC: CoreDisplay's display-link query needs the panel timing (K5)
+# Publish the framebuffer on the live GOP aperture, then wait for WindowServer to open it. AGDC
+# matches XeGfxIntelFramebuffer by class, so the publish must come first: otherwise its step 1
+# finds no framebuffer and debug.xegfx_agdc reads -1 (igpu-20261207-181412 serial line 1369).
+log "publishing XeGfxIntelFramebuffer on the live GOP aperture"
+sysctl -w debug.xeintelfbfb=1 2>&1 | tail -1
+log "framebuffer: $(ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -E '\+-o |published' | head -3 | tr '\n' ' ')"
+log "framebuffer slot: $(ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -o '"IOFBDependentIndex" = [0-9]*' | head -1)"
+nvram xeintelfb-starts=%00 2>/dev/null
+
+# AGDC: CoreDisplay's display-link query needs the panel timing (K5), and it matches our published
+# framebuffer by class, so this runs after the publish.
 log "AGDC up"
 sysctl -w debug.xegfx_agdc=1 2>&1 | tail -1
 for i in $(seq 1 20); do [ "$(sysctl -n debug.xegfx_agdc 2>/dev/null)" = 1 ] && break; sleep 0.5; done
 [ "$(sysctl -n debug.xegfx_agdc 2>/dev/null)" = 1 ] || off "AGDC did not come up (debug.xegfx_agdc=$(sysctl -n debug.xegfx_agdc 2>/dev/null))"
 sysctl -w debug.xegfx_agdc_k5=1 2>&1 | tail -1
 [ "$(sysctl -n debug.xegfx_agdc_k5 2>/dev/null)" = 1 ] || off "AGDC K5 did not stay 1"
+log "AGDC map: $(sysctl -n debug.xegfx_agdc_fbmap 2>/dev/null)"
 
-# Publish the framebuffer on the live GOP aperture, then wait for WindowServer to open it
-log "publishing XeGfxIntelFramebuffer on the live GOP aperture"
-sysctl -w debug.xeintelfbfb=1 2>&1 | tail -1
 for i in $(seq 1 60); do ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -F 'display0' > /dev/null && break; sleep 2; done
 if ! ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -F 'display0' > /dev/null; then
   log "the panel did not reach XeGfxIntelFramebuffer in 2 minutes"
   log "  nvram xeintelfb-starts=$(nvram xeintelfb-starts 2>/dev/null | cut -f2)"
   off "no display0 on XeGfxIntelFramebuffer"
 fi
-log "framebuffer: $(ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -E '\+-o |published' | head -3 | tr '\n' ' ')"
-nvram xeintelfb-starts=%00 2>/dev/null
 
 # Register the framebuffer with the accelerator, then open the scanout pipe
 log "registering the boot framebuffer with XeGfxAccel"
@@ -108,11 +114,12 @@ sysctl -w debug.nvaccelfb=1 2>&1 | tail -1
 sleep 1
 sysctl -w debug.nvaccelfb=3 2>&1 | tail -1
 sleep 1
-[ "$(sysctl -n debug.nvaccelfb 2>/dev/null)" = 1 ] || off "the accelerator is not armed (debug.nvaccelfb=$(sysctl -n debug.nvaccelfb 2>/dev/null))"
+armed=$(sysctl -n debug.nvaccelfb 2>/dev/null)
+[ "${armed:-0}" -ge 1 ] || off "the accelerator is not armed (debug.nvaccelfb=${armed:-?})"
 log "accepting WindowServer's frames"
 sysctl -w debug.nvaccel_iop=1 2>&1 | tail -1
 [ "$(sysctl -n debug.nvaccel_iop 2>/dev/null)" = 1 ] || off "debug.nvaccel_iop did not stay 1"
-{ sysctl debug.nvaccelfb debug.nvaccel_iop debug.xegfx_agdc debug.xegfx_agdc_k5 debug.xegfx_stage 2>&1
+{ sysctl debug.nvaccelfb debug.nvaccel_iop debug.xegfx_agdc debug.xegfx_agdc_k5 debug.xegfx_agdc_fbmap debug.xegfx_stage 2>&1
   ioreg -l -w0 -r -c NMXAccel 2>/dev/null; } > "$D/state-before-restart.txt" 2>&1
 
 # crash-loop guard: deny WindowServer the Intel GPU if it keeps restarting

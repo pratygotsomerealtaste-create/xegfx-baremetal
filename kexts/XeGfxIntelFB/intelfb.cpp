@@ -456,6 +456,14 @@ public:
         fVSS = fHeight + 5; fVSE = fHeight + 10;
         fPclk = (uint64_t)fHT * fVT * 60;
         fFrameNs = fHz16 ? (1000000000ull / ((fHz16 + 0x8000) >> 16)) : 16666667ull;
+        // AGDC K5 reads NVRMTiming (13 words, the layout NVRMFB publishes). Without it AGDC falls back to a
+        // 2560x1600@165 Hz panel, which is not this 2880x1800 panel; publish the mode we report to WindowServer.
+        uint32_t nvrmTiming[13] = { 0x4b350001u, (uint32_t)fPclk, fWidth, fHSS, fHSE, fHT,
+                                    fHeight, fVSS, fVSE, fVT, 60000, 0, 1 };
+        if (OSData *t = OSData::withBytes(nvrmTiming, sizeof nvrmTiming)) {
+            setProperty("NVRMTiming", t);
+            t->release();
+        }
 
         // <gop-aperture> On bare metal the GOP leaves PIPE_A/PLANE_1_A scanning the firmware framebuffer in stolen
         // memory. WindowServer renders into the aperture this framebuffer publishes, so publish that same physical

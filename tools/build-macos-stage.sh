@@ -1,10 +1,10 @@
 #!/bin/bash
 # build-macos-stage.sh -- rebuild the XeGfx stack and repack the bare-metal stage payload. Run ON macOS.
 #
-# It builds the three kexts whose sources changed (XeGfx 0.0.49 without the folded NMXAccel,
-# XeGfxAccel 0.9, XeGfxIntelFB 0.21), refuses a base that still exports NMXAccel, then replaces
-# those three inside xegfx-stage.tar.gz and writes it to baremetal/stage/ (plus the ESP and the
-# sibling usb-stage-payload directory when they are present).
+# It builds the four kexts whose sources changed (XeGfx 0.0.49 without the folded NMXAccel,
+# XeGfxAccel 0.9, XeGfxIntelFB 0.21, XeGfxAGDC 0.1.1), refuses a base that still exports NMXAccel,
+# then replaces those four inside xegfx-stage.tar.gz and writes it to baremetal/stage/ (plus the
+# ESP and the sibling usb-stage-payload directory when they are present).
 #
 #   tools/build-macos-stage.sh                 # build, repack
 #   XEGFX_STAGE_TAR=... tools/build-macos-stage.sh   # use another tar as the source
@@ -14,10 +14,7 @@
 # local tar exists. After the build, upload the new payload with
 #   gh release upload <tag> baremetal/stage/xegfx-stage.tar.gz --clobber
 #
-# XeGfxAGDC's sources are unchanged, so its kext in the tar is left as it is; rebuild it too with
-# build/build_xegfxagdc.sh if you touch kexts/XeGfxAGDC.
-#
-# Environment: OUTROOT (default ~/src/XeGfx-build/kexts) for the two per-kext build scripts,
+# Environment: OUTROOT (default ~/src/XeGfx-build/kexts) for the per-kext build scripts,
 # SDKROOT for build_xegfxintelfb.sh, XEGFX_GITHUB_REPO, XEGFX_STAGE_TAR.
 # <wtl> project: xegfx | author: watchthelight </wtl>
 set -uo pipefail
@@ -27,6 +24,7 @@ OUTROOT=${OUTROOT:-$HOME/src/XeGfx-build/kexts}
 BASE="$ROOT/out/XeGfx.kext"
 ACCEL="$OUTROOT/XeGfxAccel/26/XeGfxAccel.kext"
 INTELFB="$OUTROOT/XeGfxIntelFB/XeGfxIntelFB.kext"
+AGDC="$OUTROOT/XeGfxAGDC/XeGfxAGDC.kext"
 GH_REPO=${XEGFX_GITHUB_REPO:-pratygotsomerealtaste-create/xegfx-baremetal}
 ASSET=xegfx-stage.tar.gz
 STAGE_OUT="$BARE/stage"
@@ -66,10 +64,12 @@ SRC_TAR=$(pick_src_tar) || exit 1
 
 echo "== build =="
 "$ROOT/build/build_xegfx.sh" || { echo "build_xegfx.sh failed (XeGfx.kext)"; exit 1; }
-[ -d "$ACCEL" ] || { echo "STOP: $ACCEL missing; export OUTROOT=<dir> (default ~/src/XeGfx-build/kexts)"; exit 1; }
-[ -d "$INTELFB" ] || { echo "STOP: $INTELFB missing; export OUTROOT=<dir>"; exit 1; }
 "$ROOT/build/build_xegfxaccel.sh" || { echo "build_xegfxaccel.sh failed"; exit 1; }
+[ -d "$ACCEL" ] || { echo "STOP: $ACCEL missing; export OUTROOT=<dir> (default ~/src/XeGfx-build/kexts)"; exit 1; }
 "$ROOT/build/build_xegfxintelfb.sh" || { echo "build_xegfxintelfb.sh failed"; exit 1; }
+[ -d "$INTELFB" ] || { echo "STOP: $INTELFB missing; export OUTROOT=<dir>"; exit 1; }
+"$ROOT/build/build_xegfxagdc.sh" || { echo "build_xegfxagdc.sh failed"; exit 1; }
+[ -d "$AGDC" ] || { echo "STOP: $AGDC missing; export OUTROOT=<dir>"; exit 1; }
 
 # The base must be the passive build. A folded NMXAccel class takes over the accelerator and,
 # with XeGfxAccel in the same AuxKC, kills that kext's load with the duplicate-class error.
@@ -87,26 +87,27 @@ fi
 printf '  XeGfx %s (%s B) base exports no NMXAccel\n' "$(ver "$BASE")" "$(stat -f %z "$BASE/Contents/MacOS/XeGfx")"
 printf '  XeGfxAccel %s (%s B)\n' "$(ver "$ACCEL")" "$(stat -f %z "$ACCEL/Contents/MacOS/XeGfxAccel")"
 printf '  XeGfxIntelFB %s (%s B)\n' "$(ver "$INTELFB")" "$(stat -f %z "$INTELFB/Contents/MacOS/XeGfxIntelFB")"
+printf '  XeGfxAGDC %s (%s B)\n' "$(ver "$AGDC")" "$(stat -f %z "$AGDC/Contents/MacOS/XeGfxAGDC")"
 
 echo "== repack $(basename "$SRC_TAR") =="
 WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 tar -xzf "$SRC_TAR" -C "$WORK" || exit 1
 [ -d "$WORK/xegfx-stage" ] || { echo "STOP: the extracted payload has no xegfx-stage/"; exit 1; }
-for k in XeGfx XeGfxAccel XeGfxIntelFB; do
+for k in XeGfx XeGfxAccel XeGfxIntelFB XeGfxAGDC; do
   rm -rf "$WORK/xegfx-stage/kexts/$k.kext"
   case "$k" in
     XeGfx) src="$BASE" ;;
     XeGfxAccel) src="$ACCEL" ;;
     XeGfxIntelFB) src="$INTELFB" ;;
+    XeGfxAGDC) src="$AGDC" ;;
   esac
   ditto --norsrc --noextattr "$src" "$WORK/xegfx-stage/kexts/$k.kext" || exit 1
   find "$WORK/xegfx-stage/kexts/$k.kext" -name '._*' -delete
   echo "  replaced $k.kext ($(ver "$WORK/xegfx-stage/kexts/$k.kext"))"
 done
 # The payload's scripts and tools come from THIS repo, not from the release asset: a release
-# asset is only the binaries, and a script fix in the repo must reach the payload. XeGfxAGDC's
-# kext in the asset is reused as it is (its sources are unchanged).
+# asset is only the binaries, and a script fix in the repo must reach the payload.
 rm -rf "$WORK/xegfx-stage/scripts" "$WORK/xegfx-stage/bin"
 ditto --norsrc --noextattr "$BARE/scripts" "$WORK/xegfx-stage/scripts" || exit 1
 ditto --norsrc --noextattr "$BARE/bin" "$WORK/xegfx-stage/bin" || exit 1

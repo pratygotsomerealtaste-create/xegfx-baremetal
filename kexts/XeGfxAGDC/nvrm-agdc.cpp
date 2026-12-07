@@ -21,7 +21,9 @@ extern "C" kern_return_t _start(kmod_info_t *ki, void *d); extern "C" kern_retur
 extern "C" { KMOD_EXPLICIT_DECL(org.watchthelight.XeGfxAGDC, "0.1.1", _start, _stop) }
 #define NVDADeviceControl XeGfxDeviceControl
 #define NVDAGDCLoader     XeGfxAGDCLoader
-#define AGDC_FB_CLASS     "IONDRVFramebuffer"
+// XeGfxIntelFramebuffer is an IOFramebuffer, not an IONDRVFramebuffer (intelfb.cpp:4): matching Apple's
+// IONDRVFramebuffer found only the boot node, which has no IOFBDependentIndex, so the slot table stayed n=0.
+#define AGDC_FB_CLASS     "XeGfxIntelFramebuffer"
 #define AGDC_VENDOR       "Intel"
 #define AGDC_VENDOR_ID    0x8086
 #define nvrmfb_agdc xegfx_agdc

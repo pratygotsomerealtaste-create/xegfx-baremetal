@@ -83,8 +83,9 @@ sudo bash /Library/XeGfx/backup-install-<timestamp>/restore.sh
 Use the config this machine already boots with — with `-xegfxnoauto` **removed** from
 boot-args (or `-xegfxprobeonly` for a pass that logs the read-only probe and touches nothing).
 The LaunchDaemon runs `/Library/XeGfx/xegfx-boot.sh`, which dumps the console/GPU probe into
-`/Library/XeGfx/boot.log` first, then stages 3–7, AGDC/K5, publishes `XeGfxIntelFramebuffer`
-on the live GOP aperture, arms `XeGfxAccel`, restarts WindowServer and confirms frames.
+`/Library/XeGfx/boot.log` first, then stages 3–7, publishes `XeGfxIntelFramebuffer`
+on the live GOP aperture, brings AGDC/K5 up against it, arms `XeGfxAccel`, restarts WindowServer
+and confirms frames.
 
 Read `baremetal/scripts/README-baremetal.txt` for the expected log lines, the guards
 (`autostart-off`, `-xegfxnoauto`, `-xegfxprobeonly`, the crash-loop guard) and the recovery steps.

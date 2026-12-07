@@ -1674,7 +1674,9 @@ SYSCTL_PROC(_debug, OID_AUTO, nvaccel_iop, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LO
 
 static int nvaccelfb_sysctl SYSCTL_HANDLER_ARGS
 {
-    int v = gNvAccelArmed;
+    // Read back the effective level, not just gNvAccelArmed: the =3 path opens the scanout gate even when
+    // WindowServer's family sweep already registered the head, so the family's count does not grow.
+    int v = gNvScanout ? 3 : gNvAccelArmed;
     int err = sysctl_handle_int(oidp, &v, 0, req);
     if (err || req->newptr == 0) return err;
     NVAccel::triggerFromSysctl(v);
