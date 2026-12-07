@@ -25,7 +25,7 @@
 /* Kept in step with CFBundleShortVersionString so a rebuild is visible in the log AND in the
    binary's own bytes: only a changed binary gets a new LC_UUID, and without one the AuxKC diff
    is skipped and a plist-only fix never reaches the kernel. */
-#define XIFB_VERSION "0.21"
+#define XIFB_VERSION "0.22"
 
 // Boot guard as in NMIntelFB: each start counts in NVRAM, 120 s of uptime after start clears it, and two counted starts
 // in a row make probe decline so IONDRVFramebuffer drives the panel again. Boot-arg -xeintelfboff declines always.
@@ -190,7 +190,8 @@ static uint32_t xifbSnapHz(const uint8_t *e, int len, uint32_t meas)
 #define XIFB_P1_SIZE   0x70190
 
 /* The synthetic panel timing, used only when the display engine is dark and the plane registers carry no mode.
-   This machine's eDP is 2880x1800 @ 60 Hz, so the same numbers the firmware would have left in the plane. */
+   This machine's eDP is 2880x1800; it is native 120 Hz (60 Hz is also available), so the synchronisation
+   values modelled here are the panel's own rather than the firmware's. */
 #define XIFB_SYNTH_W   2880u
 #define XIFB_SYNTH_H   1800u
 
@@ -218,7 +219,7 @@ class XeGfxIntelFramebuffer : public IOFramebuffer {
     uint32_t fHT = 0, fVT = 0, fHSS = 0, fHSE = 0, fVSS = 0, fVSE = 0;
     uint64_t fPclk = 0;
     // WindowServer paces an accelerated display on its VBL interrupt. Without one the first frame never completed and
-    // WindowServer stalled every display (NMIntelFB's note), so a timer supplies the 60 Hz VBL.
+    // WindowServer stalled every display (NMIntelFB's note), so a timer supplies the panel's VBL.
     struct Irq { IOFBInterruptProc proc = nullptr; OSObject *target = nullptr; void *ref = nullptr; };
     Irq fVbl, fConnect;
     thread_call_t fVblTimer = nullptr;
@@ -255,7 +256,7 @@ class XeGfxIntelFramebuffer : public IOFramebuffer {
     // display engine dark -- the live VM logs cur/surf/buf/ctl all 00000000, so PIPE_A and PLANE_1_A read zero --
     // and answering 0 x 0 makes IOAccelDisplayPipe::init_framebuffer_resource bail before the scanout is ever
     // examined. So when the plane registers carry no usable linear mode, the panel's own timing is synthesised
-    // instead: 2880x1800 @ 60 Hz, row bytes 2880*4 = 11520. It is logged as synthesised so the two cases can
+    // instead: 2880x1800, row bytes 2880*4 = 11520. It is logged as synthesised so the two cases can
     // never be confused, and -xeintelfbnosynth restores the old refuse-to-guess behaviour in one boot-arg.
     struct XifbGeom { uint32_t stride; uint32_t width; uint32_t height; bool fromGop; };
     XifbGeom geom();
@@ -450,16 +451,21 @@ public:
             return false;
         }
         fWidth = g.width; fHeight = g.height; fRowBytes = g.stride; fFromGop = g.fromGop;
-        // CTA-861-shaped blanking, the numbers NMIntelFB reports for its panel
-        fHT = fWidth + 232; fVT = fHeight + 75;
+        // This panel's own vertical timing, measured on the machine (MotoBook60 Pro, Samsung 2880x1800
+        // eDP, from kern_display13_panel_timing.hpp: RefreshRate 120, VerticalBlanking 80+16+24,
+        // VerticalSyncOffset 80). The CTA-861-shaped figures this used to invent (VT = height+75, 60 Hz)
+        // describe a different monitor than the one attached: CoreDisplay could not converge a mode
+        // change against them, DisplayPipe::Commit never returned, performTransaction stayed at 0
+        // calls and WindowServer burned >50% CPU in CombineLUTs/CurrentHeadroom (igpu-20261207-215856).
+        fHT = fWidth + 232; fVT = fHeight + 120;                  /* 3112 x 1920: vblank 120 */
         fHSS = fWidth + 80; fHSE = fWidth + 128;
-        fVSS = fHeight + 5; fVSE = fHeight + 10;
-        fPclk = (uint64_t)fHT * fVT * 60;
-        fFrameNs = fHz16 ? (1000000000ull / ((fHz16 + 0x8000) >> 16)) : 16666667ull;
+        fVSS = fHeight + 80; fVSE = fHeight + 96;                 /* vsync offset 80, width 16 */
+        fPclk = (uint64_t)fHT * fVT * 120;                        /* derived, so the rate stays exact */
+        fFrameNs = fHz16 ? (1000000000ull / ((fHz16 + 0x8000) >> 16)) : 8333333ull;   /* 120 Hz VBL */
         // AGDC K5 reads NVRMTiming (13 words, the layout NVRMFB publishes). Without it AGDC falls back to a
         // 2560x1600@165 Hz panel, which is not this 2880x1800 panel; publish the mode we report to WindowServer.
         uint32_t nvrmTiming[13] = { 0x4b350001u, (uint32_t)fPclk, fWidth, fHSS, fHSE, fHT,
-                                    fHeight, fVSS, fVSE, fVT, 60000, 0, 1 };
+                                    fHeight, fVSS, fVSE, fVT, 120000, 0, 1 };
         if (OSData *t = OSData::withBytes(nvrmTiming, sizeof nvrmTiming)) {
             setProperty("NVRMTiming", t);
             t->release();
@@ -641,7 +647,7 @@ public:
         info->maxDepthIndex = 0;
         info->nominalWidth   = fWidth;
         info->nominalHeight  = fHeight;
-        info->refreshRate    = fHz16 ? fHz16 : (60u << 16);
+        info->refreshRate    = fHz16 ? fHz16 : (120u << 16);
         info->flags = kDisplayModeValidFlag | kDisplayModeSafeFlag | kDisplayModeDefaultFlag;
         if (fEdidLen && fEdid[21] && fEdid[22]) {
             info->imageWidth  = fEdid[21] * 10;
