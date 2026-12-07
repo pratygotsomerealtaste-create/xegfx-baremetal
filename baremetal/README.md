@@ -93,7 +93,7 @@ Read `baremetal/scripts/README-baremetal.txt` for the expected log lines, the gu
 
 The whole chain was rehearsed on a no-iGPU macOS VM (build machine, `Sequoia-Build`, headless): build
 `XeGfx 0.0.49` + `XeGfxIntelFB 0.21` + `XeGfxAccel 0.9` -> install -> AuxKC rebuild -> reboot, and after the
-reboot `kextstat` shows `org.watchthelight.XeGfx (0.0.49) 54CA60E6-1CE4-340F-A0F1-DC544EA9D6B3 <20 18 9 7 6 3 1>`
+reboot `kextstat` shows `org.watchthelight.XeGfx (0.0.49) 881BA000-140E-35A2-B363-E30021489A4C <20 18 9 7 6 3 1>`
 loaded from the AuxKC with no `kmutil load` and no OpenCore injection, `sysctl debug.xegfx_stage` answers, and
 `boot.log` shows the read-only probe dumped first:
 
