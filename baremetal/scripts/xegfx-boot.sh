@@ -141,22 +141,59 @@ GUARD
 chmod 755 "$D/guard.sh"
 nohup bash "$D/guard.sh" "$G" > /dev/null 2>&1 < /dev/null &
 disown
+log "guard: $(ls -l "$G" 2>&1 | sed 's/^ */  /')  pgrep: $(pgrep -f 'guard\.sh' | tr '\n' ' ')"
 
 nvram xegfx-auto-pending=1
 log "restarting WindowServer"
 old=$(pgrep -x WindowServer | head -1)
 killall WindowServer
 sleep 5
-[ "$(pgrep -x WindowServer | head -1)" != "$old" ] || launchctl kickstart -k system/com.apple.WindowServer
+new=$(pgrep -x WindowServer | head -1)
+if [ "$new" != "$old" ]; then
+  log "WindowServer restarted: pid $old -> $new"
+else
+  log "WindowServer did NOT restart on its own (pid $old); kicking it"
+  launchctl kickstart -k system/com.apple.WindowServer
+  sleep 5
+  log "after kickstart: pid $old -> $(pgrep -x WindowServer | head -1)"
+fi
 
 sleep 180
 frames=$(sysctl -n debug.nvaccel_iop_ok_h4 2>/dev/null); frames=${frames:-0}
 starts=$(grep -c 'WindowServer start #' "$G" 2>/dev/null); starts=${starts:-0}
+
+# Why did no frame reach the panel? Everything below is read-only, and it runs
+# only on the failing path, so a pass costs nothing.
+noframes_diag(){
+  local f=$D/diag-noframes.log
+  {
+    echo "== guard =="; ls -l "$G" 2>&1; pgrep -af 'guard\.sh' 2>&1
+    echo "== WindowServer =="
+    local w; w=$(pgrep -x WindowServer | head -1)
+    [ -n "$w" ] && ps -o pid,ppid,%cpu,etime,comm -p "$w" 2>&1
+    echo "== counters =="
+    sysctl debug.nvaccel_pipe_perform debug.nvaccel_iop debug.nvaccel_iop_ok debug.nvaccel_iop_ok_h4 \
+          debug.nvaccel_iop_blank debug.nvaccelfb debug.xegfx_stage debug.xegfx_agdc debug.xegfx_agdc_fbmap 2>&1
+    echo "== our framebuffer (attach / slot / display0) =="
+    ioreg -r -c XeGfxIntelFramebuffer -l -w0 2>/dev/null | grep -E '\+-o |IOFBDependentIndex|"display0"|IOFBConfig|AppleMCCS' | head -25
+    echo "== what CoreDisplay reaches for instead (first 40 lines) =="
+    ioreg -r -c IONDRVFramebuffer -l -w0 2>/dev/null | head -40
+    echo "== displays / connectors =="
+    ioreg -r -c IODisplay -w0 2>&1 | head -20
+    echo "== display pipe user clients =="
+    ioreg -r -c IOAccelDisplayPipeUserClient2 -w0 2>&1 | head -20
+    echo "== WindowServer stack: sample 5s =="
+    if command -v sample > /dev/null 2>&1; then sample WindowServer 5 2>&1 | head -100; else echo "no sample(1)"; fi
+  } > "$f" 2>&1
+  log "no-frame diagnostics written to $f"
+}
+
 if [ "${frames:-0}" -gt 0 ] && [ "${starts:-0}" -le 1 ]; then
   nvram xegfx-auto-pending=0
   log "confirmed: $frames frames on the panel, $starts WindowServer start(s)"
 else
+  noframes_diag
   nvram xegfx-auto-pending=0
-  off "not confirmed after 3 minutes: $frames frames on the panel, $starts WindowServer start(s)"
+  off "not confirmed after 3 minutes: $frames frames on the panel, $starts WindowServer start(s) (see $D/diag-noframes.log)"
 fi
 sync
