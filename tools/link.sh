@@ -23,14 +23,20 @@ FW=${XEGFX_FW:-$HOME/src/xe-src/linux-firmware}
 # (MAKE_GUC_FW_PATH_MAJOR), NOT mtl_guc_70.bin. MTL GuC would fail stage 4 on RPL-P.
 # LAB HuC: ALDERLAKE_P requests huc_raw(tgl) -> "i915/tgl_huc.bin" first, and
 # intel_uc_init_hw stalls there without it (xegfx_progress 1551 = SYSINIT pass 1 entry 51).
+# linux-firmware keeps the blob under i915/, so resolve top level first, then i915/; a missing
+# file is fatal (the old silent skip shipped a kext with no HuC embedded and stage 4 froze).
 # v7.9.3, same CSS header layout as the GuC blob.
 FWS="adlp_guc_70.bin tgl_huc.bin"
 { printf '.section __DATA,__const\n.p2align 3\n.globl _xg_fw_embedded\n_xg_fw_embedded:\n'
-  i=0; for f in $FWS; do [ -f "$FW/$f" ] || continue
+  i=0; for f in $FWS; do
+    p="$FW/$f"; [ -f "$p" ] || p="$FW/i915/$f"
+    [ -f "$p" ] || { echo "STOP: firmware $f not found under $FW (top level or i915/)" >&2; exit 1; }
     printf '.quad n%d, d%d, e%d - d%d\n' $i $i $i $i; i=$((i+1)); done
   printf '.quad 0, 0, 0\n'
-  i=0; for f in $FWS; do [ -f "$FW/$f" ] || continue
-    printf 'n%d: .asciz "%s"\n.p2align 4\nd%d: .incbin "%s"\ne%d:\n' $i "$f" $i "$FW/$f" $i; i=$((i+1)); done
+  i=0; for f in $FWS; do
+    p="$FW/$f"; [ -f "$p" ] || p="$FW/i915/$f"
+    [ -f "$p" ] || { echo "STOP: firmware $f not found under $FW (top level or i915/)" >&2; exit 1; }
+    printf 'n%d: .asciz "%s"\n.p2align 4\nd%d: .incbin "%s"\ne%d:\n' $i "$f" $i "$p" $i; i=$((i+1)); done
 } > "$O/xg_fwblob.S"
 xcrun clang -arch x86_64 -mmacosx-version-min=15.0 -c "$O/xg_fwblob.S" -o "$O/xg_fwblob.o"
 B="$ROOT/out/XeGfx.kext/Contents"; rm -rf "$ROOT/out/XeGfx.kext"; mkdir -p "$B/MacOS"
