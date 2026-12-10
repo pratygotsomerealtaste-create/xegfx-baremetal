@@ -148,6 +148,7 @@ public:
     IOReturn performTransaction(IOAccelDisplayPipeTransaction2 *txn) APPLE_KEXT_OVERRIDE;
     bool     isTransactionComplete(IOAccelDisplayPipeTransaction2 *txn) APPLE_KEXT_OVERRIDE;
     void     free() APPLE_KEXT_OVERRIDE;
+    void     displayModeDidChange() APPLE_KEXT_OVERRIDE;
     enum { kIopSrcSlots = 4 };
     struct NVIopSrc { unsigned id; IOMemoryDescriptor *md; IOMemoryMap *map; } fIopSrc[kIopSrcSlots];
     unsigned fIopNext;
