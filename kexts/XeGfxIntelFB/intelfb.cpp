@@ -25,7 +25,7 @@
 /* Kept in step with CFBundleShortVersionString so a rebuild is visible in the log AND in the
    binary's own bytes: only a changed binary gets a new LC_UUID, and without one the AuxKC diff
    is skipped and a plist-only fix never reaches the kernel. */
-#define XIFB_VERSION "0.26"
+#define XIFB_VERSION "0.27"
 
 // Boot guard as in NMIntelFB: each start counts in NVRAM, 120 s of uptime after start clears it, and two counted starts
 // in a row make probe decline so IONDRVFramebuffer drives the panel again. Boot-arg -xeintelfboff declines always.
@@ -571,14 +571,32 @@ public:
                 return false;
             }
         }
-        // IOFramebuffer::start() creates the controller (and its workloop) only when IOFBDependentID is already set.
-        // powerStateWillChangeTo() gates on __private->controller->fWl, so both properties must exist before the base start.
-        setProperty("IOFBDependentID", 0x4E56524D00000001ull, 64);
-        // 0.19: this framebuffer is the only member of the NVRM controller in this VM. IOFramebuffer::extGetAttribute
-        // ('wsup' = kIOFBWSStartAttribute) clears fWsWait and then dereferences controller->fFbs[0]->messaged; with
-        // index 4 that slot is NULL. Occupying slot 0 makes fb0 this framebuffer. NVAccel still slots us as head 4
-        // (NMX_XEGFX forces idx = 4 in fbPublished), so the display-pipe mapping is unchanged.
-        setProperty("IOFBDependentIndex", 0ull, 32);
+        // Join the GOP framebuffer's controller instead of inventing an ID. The old fake
+        // DependentID (NVRM+1) has no registered controller, so fController stays NULL and the
+        // legacy accel pipe's kIOFBWSStartAttribute query in IOFramebuffer::getAttributeExt
+        // (non-virtual, runs during the mode-change notification from doSetup) dereferences it:
+        // kernel panic CR2=0, nondeterministic (two identical panics 2026-12-10). The GOP FB's
+        // controller already exists and is fully initialized; share it at the next free index.
+        // wsup then dereferences fFbs[0] (the GOP framebuffer, non-NULL) instead of ours.
+        // NVAccel still slots us as head 4 (NMX_XEGFX forces idx = 4 in fbPublished).
+        {
+            uint64_t depId = 0x4E56524D00000001ull;
+            uint32_t depIdx = 0;
+            if (IOIterator *it = provider->getChildIterator(gIOServicePlane)) {
+                while (IOService *s = OSDynamicCast(IOService, it->getNextObject())) {
+                    if (OSDynamicCast(XeGfxIntelFramebuffer, s)) continue;
+                    if (!OSDynamicCast(IOFramebuffer, s)) continue;
+                    if (OSNumber *n = OSDynamicCast(OSNumber, s->getProperty("IOFBDependentID")))
+                        depId = n->unsigned64BitValue();
+                    if (OSNumber *n = OSDynamicCast(OSNumber, s->getProperty("IOFBDependentIndex")))
+                        depIdx = n->unsigned32BitValue() + 1;
+                }
+                it->release();
+            }
+            setProperty("IOFBDependentID", depId, 64);
+            setProperty("IOFBDependentIndex", depIdx, 32);
+            XIFBLOG("controller: joining DependentID 0x%llx index %u (GOP controller)", depId, depIdx);
+        }
         if (!IOFramebuffer::start(provider)) {
             if (fVBuf) { fVBuf->complete(); OSSafeReleaseNULL(fVBuf); }
             return false;
