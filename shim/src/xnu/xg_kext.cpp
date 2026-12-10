@@ -74,8 +74,9 @@ xg_irqoff_check(thread_call_param_t, thread_call_param_t)
 extern int xg_spin_panic;
 extern unsigned long long xg_spin_max_us;
 extern unsigned int xg_spin_long;
-/* the firmware's console image, when pipe A scans it out at probe; i915's stolen allocator starts after it */
-unsigned long long xg_boot_fb_phys, xg_boot_fb_size;
+/* the firmware's console image, when pipe A scans it out at probe; i915's stolen allocator starts after it.
+ * xg_boot_surf_ggtt is its GGTT offset: the overlay intel_gtt.c reserves that GGTT range at ggtt init. */
+unsigned long long xg_boot_fb_phys, xg_boot_fb_size, xg_boot_surf_ggtt;
 }
 
 class XeGfxResident : public IOService {
@@ -334,6 +335,7 @@ xg_probe(void)
 					if (gPipeLit && fb_size && (gSurfPte & 1)) {
 						xg_boot_fb_phys = gSurfPte & 0x3ffffffff000ull;	/* GEN12_GGTT_PTE_ADDR_MASK */
 						xg_boot_fb_size = fb_size;
+						xg_boot_surf_ggtt = surf;
 						xg_put(d, "boot-fb-size", xg_boot_fb_size, 64);
 						xg_put(d, "boot-fb-phys", xg_boot_fb_phys, 64);
 					}
@@ -577,6 +579,7 @@ xg_fbmove_stage4(void)
 		if ((pte & 1) && r.size) {
 			xg_boot_fb_phys = pte & 0x3ffffffff000ull;	/* GEN12_GGTT_PTE_ADDR_MASK */
 			xg_boot_fb_size = r.size;
+			xg_boot_surf_ggtt = surf;
 		}
 	}
 	snprintf(buf, sizeof(buf), "stage 4 boot framebuffer move: status %d, surf 0x%x -> 0x%x, size 0x%llx, "

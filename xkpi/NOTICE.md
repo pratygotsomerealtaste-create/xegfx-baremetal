@@ -18,6 +18,7 @@ that are GPL-only, so the kext contains no GPL-only code (Legion I-097), and Lin
 | `src/i915/intel_display_device.c` | drm-kmod `drivers/gpu/drm/i915/display/intel_display_device.c` with its own headers written as `display/` and one addition: the tunable `compat.linuxkpi.i915_xegfx_no_display` (default 1) sends the probe down i915's no-display path, because `disable_display` still sets up every connector (Legion N-223) | MIT, as the i915 file |
 | `src/drm/xg_drm_nohelpers.c` | written for this fork: HDCP and writeback helpers answering "not supported" (drm-kmod's are GPL-only and excluded) | MIT |
 | `src/i915/i915_gem_stolen.c` | drm-kmod `drivers/gpu/drm/i915/gem/i915_gem_stolen.c` with its own header include written as `gem/`, and `xg_stolen_start()`: the stolen allocator starts after the firmware's console image when pipe A was lit at probe. The lesson came from VedCloud's port and kitsuneislife/nmx-intel | MIT, as the i915 file |
+| `src/i915/intel_gtt.c` | drm-kmod `drivers/gpu/drm/i915/gt/intel_gtt.c` with its local includes written as `gt/`, and `xg_ggtt_reserve_bootfb()`: at GGTT init the allocator reserves the firmware boot surface's GGTT range, so first-fit cannot hand it to an early pin (the GuC CT buffer read back framebuffer pixels and HuC auth timed out on roughly half of bare-metal boots). Written for this fork | MIT, as the i915 file |
 
 # userland
 

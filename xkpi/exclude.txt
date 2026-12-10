@@ -9,6 +9,7 @@ intel_uncore_trace.c          # GPL-2.0; tracepoints, no-ops here
 linux_schedule.c              # FreeBSD BSD-2; replaced by src/lkpi/linux_schedule.c (woken_wake_function lost wakeup, found by VedCloud)
 intel_breadcrumbs.c           # MIT; replaced by src/i915/intel_breadcrumbs.c (signal_irq_work takes the next signaler before the last context put)
 i915_gem_stolen.c             # MIT; replaced by src/i915/i915_gem_stolen.c (stolen allocator starts after the firmware console image)
+intel_gtt.c                   # MIT; replaced by src/i915/intel_gtt.c (ggtt allocator reserves the boot surface at init)
 linux_page.c                  # FreeBSD BSD-2; replaced by src/lkpi/linux_page.c (vmap family maps at an address IOKit picks, N-221)
 intel_display_device.c        # MIT; replaced by src/i915/intel_display_device.c (xegfx_no_display tunable, N-223)
 intel_guc_submission.c        # MIT; replaced by src/i915/ with Linux 0323a5127e7c + c557fd1050f6 (GuC wakeref / g2h underflow, I-111)
