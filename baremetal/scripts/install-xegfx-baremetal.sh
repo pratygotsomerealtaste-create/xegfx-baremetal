@@ -61,7 +61,7 @@ expect_ver(){
   if [ -n "$ov" ]; then printf '%s\n' "$ov"; return 0; fi
   case "$1" in
     XeGfx) printf '0.0.49\n' ;;
-    XeGfxIntelFB) printf '0.22\n' ;;
+    XeGfxIntelFB) printf '0.23\n' ;;
     XeGfxAccel) printf '0.9\n' ;;
     XeGfxAGDC) printf '0.1.1\n' ;;
     *) printf '\n' ;;
