@@ -52,6 +52,8 @@ results(){ sysctl -b debug.xegfx_results 2>/dev/null | od -An -v -t d4 | tr -s '
 log "console: $(ioreg -l -w0 -r -c XeGfxResident 2>/dev/null | grep -o '"XeGfxConsole" = {[^}]*}' | head -1)"
 stage=$(sysctl -n debug.xegfx_stage 2>/dev/null || echo 0)
 if [ "${stage:-0}" -lt 2 ]; then
+  # HuC is embedded (link.sh FWS); keep the NVRAM trace and forcewake held from here on (I-116), GuC on (3).
+  sysctl -w debug.xegfx_env="xegfx.nvram_trace=1 xegfx.gtawake=2 compat.linuxkpi.i915_disable_display=1 compat.linuxkpi.i915_enable_guc=3" 2>/dev/null || true
   log "--- stage 2 (read-only probe) ---"
   sysctl -w debug.xegfx_stage=2 2>&1 | tail -1
   t=0
@@ -76,6 +78,8 @@ for s in 3 4 5 6 7; do
   if [ "${A[$s]:-0}" != 1 ]; then
     log "results s0..s7: $(results)"
     log "stage $s failed; fbmove: $(ioreg -l -w0 -r 2>/dev/null | grep -o '"xegfx-fbmove" = "[^"]*"' | head -1)"
+    log "gt: $(ioreg -l -w0 -r -c XeGfxResident 2>/dev/null | grep -o '"XeGfxGt" = {[^}]*}' | head -1)"
+    sysctl -b debug.xegfx_log 2>/dev/null | strings | grep -iE 'guc|huc|firmware|wedg|drmn0' | tail -40 | while IFS= read -r l; do log "klog: $l"; done
     off "stage $s failed (result ${A[$s]:-?})"
   fi
 done
@@ -101,10 +105,12 @@ sysctl -w debug.xegfx_agdc_k5=1 2>&1 | tail -1
 [ "$(sysctl -n debug.xegfx_agdc_k5 2>/dev/null)" = 1 ] || off "AGDC K5 did not stay 1"
 log "AGDC map: $(sysctl -n debug.xegfx_agdc_fbmap 2>/dev/null)"
 
-for i in $(seq 1 60); do ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -F 'display0' > /dev/null && break; sleep 2; done
-if ! ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -F 'display0' > /dev/null; then
-  log "the panel did not reach XeGfxIntelFramebuffer in 2 minutes"
+for i in $(seq 1 60); do ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -F '"IOFBDependentIndex" = 0' > /dev/null && break; sleep 2; done
+if ! ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | grep -F '"IOFBDependentIndex" = 0' > /dev/null; then
+  log "the panel did not reach XeGfxIntelFramebuffer in 2 minutes (no IOFBDependentIndex=0; bare metal publishes without a display0 string)"
   log "  nvram xeintelfb-starts=$(nvram xeintelfb-starts 2>/dev/null | cut -f2)"
+  ioreg -r -c XeGfxIntelFramebuffer -d 2 2>/dev/null | head -40 | while IFS= read -r l; do log "xifb: $l"; done
+  sysctl -b debug.xegfx_log 2>/dev/null | strings | grep -iE 'publish|intelfb|framebuffer|display0' | tail -50 | while IFS= read -r l; do log "klog: $l"; done
   off "no display0 on XeGfxIntelFramebuffer"
 fi
 
