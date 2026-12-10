@@ -25,7 +25,7 @@
 /* Kept in step with CFBundleShortVersionString so a rebuild is visible in the log AND in the
    binary's own bytes: only a changed binary gets a new LC_UUID, and without one the AuxKC diff
    is skipped and a plist-only fix never reaches the kernel. */
-#define XIFB_VERSION "0.25"
+#define XIFB_VERSION "0.26"
 
 // Boot guard as in NMIntelFB: each start counts in NVRAM, 120 s of uptime after start clears it, and two counted starts
 // in a row make probe decline so IONDRVFramebuffer drives the panel again. Boot-arg -xeintelfboff declines always.
@@ -478,12 +478,14 @@ public:
                         // so distinct-ify every identity field this panel shares with the GOP
                         // copy: header serial, FE serial text ("SDC"), FC name (last char).
                         unsigned sum = 0;
+                        fEdid[8] = 0xa6; fEdid[9] = 0x60;        /* maker PNP XEF (was SDC 0x4c83) */
+                        fEdid[10] = 0x42; fEdid[11] = 0x42;      /* product 0x4242 (was 0x4203) */
                         fEdid[12] = 0x58; fEdid[13] = 0x46; fEdid[14] = 0x65; fEdid[15] = 0x58; /* "XeFX" */
                         memcpy(fEdid + 95, "SDC-XeFX     ", 13); /* FE descriptor @90, text @+5 */
                         fEdid[124] = 0x58; /* FC name @108: ATNA40HQ01-0 -> ATNA40HQ01-X */
                         for (int i = 0; i < 127; i++) sum += fEdid[i];
                         fEdid[127] = (uint8_t)(-sum);
-                        XIFBLOG("EDID: serial/name distinct-ified (XeFX) to defeat GOP display dedup");
+                        XIFBLOG("EDID: maker/product/serial/name distinct-ified to defeat GOP display dedup");
                     }
                     uint32_t meas = xifbMeasureHz();
                     fHz16 = fEdidLen ? xifbSnapHz(fEdid, fEdidLen, meas) : meas;
