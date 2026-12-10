@@ -25,7 +25,7 @@
 /* Kept in step with CFBundleShortVersionString so a rebuild is visible in the log AND in the
    binary's own bytes: only a changed binary gets a new LC_UUID, and without one the AuxKC diff
    is skipped and a plist-only fix never reaches the kernel. */
-#define XIFB_VERSION "0.24"
+#define XIFB_VERSION "0.25"
 
 // Boot guard as in NMIntelFB: each start counts in NVRAM, 120 s of uptime after start clears it, and two counted starts
 // in a row make probe decline so IONDRVFramebuffer drives the panel again. Boot-arg -xeintelfboff declines always.
@@ -471,15 +471,19 @@ public:
                     }
                     if (fEdidLen >= 128) {
                         // CoreDisplay dedups displays by EDID identity: the GOP .Display_boot
-                        // framebuffer enumerates first with this panel's identical EDID (serial 0)
-                        // and wins the claim, leaving ours without a display pipe -- WindowServer
-                        // then software-composites and never presents (pipe_perform stays 0).
-                        // A distinct serial makes ours a separate display with its own pipe.
+                        // framebuffer enumerates first with this panel's identical EDID and wins
+                        // the claim, leaving ours without a display pipe -- WindowServer then
+                        // software-composites and never presents (pipe_perform stays 0). Registry
+                        // identity (DisplaySerialNumber, prefs suffix) ignores the header serial,
+                        // so distinct-ify every identity field this panel shares with the GOP
+                        // copy: header serial, FE serial text ("SDC"), FC name (last char).
                         unsigned sum = 0;
                         fEdid[12] = 0x58; fEdid[13] = 0x46; fEdid[14] = 0x65; fEdid[15] = 0x58; /* "XeFX" */
+                        memcpy(fEdid + 95, "SDC-XeFX     ", 13); /* FE descriptor @90, text @+5 */
+                        fEdid[124] = 0x58; /* FC name @108: ATNA40HQ01-0 -> ATNA40HQ01-X */
                         for (int i = 0; i < 127; i++) sum += fEdid[i];
                         fEdid[127] = (uint8_t)(-sum);
-                        XIFBLOG("EDID: serial set to XeFX to defeat GOP display dedup");
+                        XIFBLOG("EDID: serial/name distinct-ified (XeFX) to defeat GOP display dedup");
                     }
                     uint32_t meas = xifbMeasureHz();
                     fHz16 = fEdidLen ? xifbSnapHz(fEdid, fEdidLen, meas) : meas;
