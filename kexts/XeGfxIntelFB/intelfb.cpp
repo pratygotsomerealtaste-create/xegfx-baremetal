@@ -16,6 +16,7 @@
 #include <kern/thread_call.h>
 #include <kern/clock.h>
 #include <IOKit/IOBufferMemoryDescriptor.h>
+#include <IOKit/IOSubMemoryDescriptor.h>
 #include <IOKit/IOLocks.h>
 #include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOUserClient.h>
@@ -25,7 +26,7 @@
 /* Kept in step with CFBundleShortVersionString so a rebuild is visible in the log AND in the
    binary's own bytes: only a changed binary gets a new LC_UUID, and without one the AuxKC diff
    is skipped and a plist-only fix never reaches the kernel. */
-#define XIFB_VERSION "0.28"
+#define XIFB_VERSION "0.28+vmfix20"
 
 // Boot guard as in NMIntelFB: each start counts in NVRAM, 120 s of uptime after start clears it, and two counted starts
 // in a row make probe decline so IONDRVFramebuffer drives the panel again. Boot-arg -xeintelfboff declines always.
@@ -128,11 +129,11 @@ static const uint8_t xifbEmbeddedEdid[256] = {
     0x00,0xff,0xff,0xff,0xff,0xff,0xff,0x00,0x4c,0x83,0x03,0x42,0x00,0x00,0x00,0x00,
     0x00,0x22,0x01,0x04,0xb5,0x1e,0x13,0x78,0x03,0x66,0x85,0xae,0x51,0x38,0xb9,0x24,
     0x0a,0x50,0x54,0x00,0x00,0x00,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,0x01,
-    0x01,0x01,0x01,0x01,0x01,0x01,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xfd,0x00,0x1e,0x78,0xe6,
+    0x01,0x01,0x01,0x01,0x01,0x01,0xfd,0xff,0x40,0x58,0xb0,0x08,0x28,0x70,0x30,0x20,
+    0x20,0x01,0x2c,0xbe,0x00,0x00,0x1e,0x00,0x00,0x00,0x00,0xfd,0x00,0x1e,0x78,0xe6,
     0xe6,0x47,0x01,0x0a,0x20,0x20,0x20,0x20,0x20,0x20,0x00,0x00,0x00,0xfe,0x00,0x53,
     0x44,0x43,0x20,0x20,0x20,0x20,0x20,0x20,0x20,0x20,0x20,0x20,0x00,0x00,0x00,0xfc,
-    0x00,0x41,0x54,0x4e,0x41,0x34,0x30,0x48,0x51,0x30,0x31,0x2d,0x30,0x20,0x02,0x27,
+    0x00,0x41,0x54,0x4e,0x41,0x34,0x30,0x48,0x51,0x30,0x31,0x2d,0x30,0x20,0x02,0xca,
     0x02,0x03,0x23,0x00,0xe3,0x05,0x80,0x00,0xe6,0x06,0x05,0x01,0x8f,0x6a,0x01,0x73,
     0x1a,0x00,0x00,0x03,0x0b,0x1e,0x78,0x00,0xa0,0x8f,0x01,0x6a,0x02,0x78,0x00,0x00,
     0x00,0x00,0x8d,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
@@ -246,6 +247,10 @@ class XeGfxIntelFramebuffer : public IOFramebuffer {
     struct Irq { IOFBInterruptProc proc = nullptr; OSObject *target = nullptr; void *ref = nullptr; };
     Irq fVbl, fConnect;
     thread_call_t fVblTimer = nullptr;
+    thread_call_t fCfgTimer = nullptr;
+    bool fCfgFixed = false;
+    uintptr_t fWSAA = 0;
+    bool fixIOFBConfigOnce();
     uint64_t fVblNext = 0, fFrameNs = 16666667ull;
     volatile bool fStopping = false;
     static void vblFire(thread_call_param_t p0, thread_call_param_t) {
@@ -355,10 +360,28 @@ public:
         case kIOHardwareCursorAttribute:
             *value = fCurReady;
             return kIOReturnSuccess;
-        case kIOWindowServerActiveAttribute:
-            *value = 1;
+        case kIOWindowServerActiveAttribute:   // 'wsrv': echo stored WSAA (was constant 1; CGX sets 0x80000013 then checks)
+            { static unsigned n; if (++n <= 20) XIFBLOG("getAttribute wsrv -> %#llx (vmfix20)", (unsigned long long)fWSAA); }
+            *value = fWSAA;
             return kIOReturnSuccess;
         case kIOMirrorAttribute:
+            *value = 0;
+            return kIOReturnSuccess;
+        case kIOFBRedGammaScaleAttribute:
+        case kIOFBGreenGammaScaleAttribute:
+        case kIOFBBlueGammaScaleAttribute: {
+            // vmfix11: unity gamma scale. Unsupported here made WS thermal
+            // compensation fail (e00002ce) and the GPU display pipe spin in
+            // CombineLUTs/CurrentHeadroom (round20 sample, WS 390% CPU).
+            { static unsigned n; if (++n <= 20) XIFBLOG("getAttribute gamma-scale %#x -> 65536 (vmfix20)", (unsigned)attr); }
+            *value = 65536;
+            return kIOReturnSuccess; }
+        case kIOMirrorDefaultAttribute:   // 'mrdf' queried 12x/boot (round22 serial)
+        case kIOVRAMSaveAttribute:        // 'vrsv'
+        case kIODeferCLUTSetAttribute:    // 'vclt': 0 = apply CLUT now
+            *value = 0;
+            return kIOReturnSuccess;
+        case kIOClamshellStateAttribute:  // 'clam': 0 = clamshell open
             *value = 0;
             return kIOReturnSuccess;
         default:
@@ -426,6 +449,7 @@ public:
     }
     bool start(IOService *provider) override {
         xifbGuardCount();
+        XIFBLOG("start step1: guard counted");
         // System Profiler names the GPU from the PCI device's "model"; without it About This Mac shows a bare "Display"
         if (!provider->getProperty("model")) {
             IOPCIDevice *pci = OSDynamicCast(IOPCIDevice, provider);
@@ -449,6 +473,7 @@ public:
         if (!tc) tc = thread_call_allocate([](thread_call_param_t, thread_call_param_t) { xifbGuardClear(); }, nullptr);
         if (tc) { uint64_t dl; clock_interval_to_deadline(120, kSecondScale, &dl); thread_call_enter_delayed(tc, dl); }
         if (IOPCIDevice *pci = OSDynamicCast(IOPCIDevice, provider)) {
+            XIFBLOG("start step2: pci cast ok, EDID read next");
             int off = 0;
             if (!PE_parse_boot_argn("-xeintelfbnoedid", &off, sizeof off))
                 if (IOMemoryMap *m = pci->mapDeviceMemoryWithRegister(kIOPCIConfigBaseAddress0)) {
@@ -491,6 +516,7 @@ public:
                     fHz16 = fEdidLen ? xifbSnapHz(fEdid, fEdidLen, meas) : meas;
                     XIFBLOG("refresh measured %u.%02u Hz, reported %u.%02u Hz", meas >> 16, ((meas & 0xffff) * 100) >> 16,
                             fHz16 >> 16, ((fHz16 & 0xffff) * 100) >> 16);
+                    XIFBLOG("start step3: EDID+tweak done, fR set");
                     gRegs = nullptr; fMmio = m; fR = (volatile uint32_t *)m->getVirtualAddress();
                 }
         }
@@ -503,6 +529,7 @@ public:
             XIFBLOG("declining: no GOP plane with a usable pitch (linear, X- or Y-tiled) and synthesis disabled");
             return false;
         }
+        XIFBLOG("start step4: geom resolved %ux%u stride %u fromGop %d", g.width, g.height, g.stride, (int)g.fromGop);
         fWidth = g.width; fHeight = g.height; fRowBytes = g.stride; fFromGop = g.fromGop;
         // This panel's own vertical timing, measured on the machine (MotoBook60 Pro, Samsung 2880x1800
         // eDP, from kern_display13_panel_timing.hpp: RefreshRate 120, VerticalBlanking 80+16+24,
@@ -531,26 +558,50 @@ public:
         // display engine is dark (geom() synthesises), so this path is skipped and fVBuf remains the scan-out target.
         bool gopAperture = false;
         if (g.fromGop) {
+            // killgop8: PE console v_baseAddr is NOT reliable physical here. After
+            // the GOP/WhateverXe framebuffer opens, IOFramebuffer::doSetup writes
+            // console info with v_baseAddr = kernel VA of its vramMap. A VA passed
+            // to IOMemoryDescriptor physical creation fails initWithOptions
+            // (atop_64(addr+len+PAGE_MASK) > UINT_MAX -> false -> NULL descriptor:
+            // killgop4/5 append failures). True phys from the plane's GGTT PTE:
+            // PLANE_SURF_1_A holds the GGTT offset the plane scans; GSM PTE there
+            // holds the physical page (fbreloc moved entry to 0x80000000, pages
+            // still stolen phys 0x4c800000). Fallback to PE base only when it
+            // looks physical (< 2^44).
             PE_Video v; bzero(&v, sizeof v);
             IOReturn ci = getPlatform() ? getPlatform()->getConsoleInfo(&v) : kIOReturnUnsupported;
-            if (ci == kIOReturnSuccess && v.v_baseAddr && v.v_depth == 32 &&
+            uint64_t ptePhys = 0; bool ptePresent = false; uint32_t surf = 0;
+            if (fR) {
+                XIFBLOG("start step5: PTE read next, fR %p", (void *)fR);
+                surf = rd(XIFB_P1_SURF);
+                volatile uint64_t *gsm = (volatile uint64_t *)((volatile uint8_t *)fR + XIFB_GSM);
+                // killgop10: PTE index is surf>>12 (curPtes pattern). surf>>3
+                // walked off the BAR0 map -> publish panic CR2 wild (04:17:57).
+                uint64_t pte = ((surf >> 12) < 0x100000u) ? gsm[surf >> 12] : 0;
+                ptePresent = (pte & 1) != 0;
+                ptePhys = pte & 0x0000FFFFFFFFF000ull;
+            }
+            XIFBLOG("scan-out: surf %u ptePresent %d physHi %llu physLo %llu peRet %d peHi44 %llu peDepth %lu peRow %lu", (unsigned)surf, ptePresent ? 1 : 0,
+                    (unsigned long long)(ptePhys >> 28), (unsigned long long)((ptePhys >> 12) & 0xffff), (int)ci,
+                    (unsigned long long)(((uint64_t)v.v_baseAddr >> 44) & 0xfff), (unsigned long)v.v_depth, (unsigned long)v.v_rowBytes);
+            if (ptePhys && ptePresent) {
+                fApertureBase = (IOPhysicalAddress)ptePhys;
+                fApertureLen = (IOPhysicalLength)((uint64_t)g.stride * g.height);
+                gopAperture = true;
+                XIFBLOG("scan-out: live GOP aperture from GGTT PTE, aperture %llu B (no fVBuf, PE console ignored)", (unsigned long long)fApertureLen);
+            } else if (ci == kIOReturnSuccess && v.v_baseAddr && ((uint64_t)v.v_baseAddr >> 44) == 0 && v.v_depth == 32 &&
                 v.v_rowBytes == g.stride && v.v_height == g.height &&
                 (!v.v_width || v.v_width == g.width) &&
                 (!v.v_length || v.v_length >= (uint64_t)g.stride * g.height)) {
                 fApertureBase = (IOPhysicalAddress)v.v_baseAddr;
                 fApertureLen = (IOPhysicalLength)((uint64_t)g.stride * g.height);
                 gopAperture = true;
-                XIFBLOG("scan-out: live GOP console %lux%lu row bytes %lu at phys 0x%llx, aperture %llu B "
-                        "(no fVBuf, console length %llu)", v.v_width, v.v_height, v.v_rowBytes,
-                        (unsigned long long)fApertureBase, (unsigned long long)fApertureLen,
-                        (unsigned long long)v.v_length);
+                XIFBLOG("scan-out: live GOP console (PE phys fallback), aperture %llu B (no fVBuf)", (unsigned long long)fApertureLen);
             } else {
-                XIFBLOG("scan-out: GOP-linear plane but console info does not match (ret %d base 0x%llx %lux%lu "
-                        "row %lu depth %lu len %llu); using an owned buffer", (int)ci,
-                        (unsigned long long)v.v_baseAddr, v.v_width, v.v_height, v.v_rowBytes, v.v_depth,
-                        (unsigned long long)v.v_length);
+                XIFBLOG("scan-out: no PTE phys and PE console unusable; using an owned buffer");
             }
         }
+        XIFBLOG("start step6: aperture resolved gop %d base %llx len %llu", (int)gopAperture, (unsigned long long)fApertureBase, (unsigned long long)fApertureLen);
         if (!gopAperture) {
             // Our own physically contiguous scan-out memory. Nothing scans it out here (the display engine is dark in
             // this VM), but the accelerator's copy path maps this aperture and writes composited frames into it.
@@ -571,22 +622,84 @@ public:
                 return false;
             }
         }
+        // killgop4: append the stolen aperture range to the provider's device-memory
+        // array when no existing range contains it (21:15 log: "no parent (count 3)").
+        // WS userspace map of a parentless withRange() descriptor fails BadArgument;
+        // IONDRV maps because its makeSubRange finds a containing device-memory range
+        // (IGPUConsoleRange pattern, WTLIntelGfx issue 14). Append-only: existing
+        // indices 0..n-1 unchanged for GOP/accel BAR users.
+        if (gopAperture) {
+            bool contained = false;
+            IOItemCount n0 = provider->getDeviceMemoryCount();
+            for (IOItemCount i = 0; i < n0 && !contained; i++) {
+                IODeviceMemory *m = provider->getDeviceMemoryWithIndex((unsigned)i);
+                if (!m) continue;
+                IOPhysicalAddress a = m->getPhysicalAddress();
+                if (fApertureBase >= a && fApertureBase - a + fApertureLen <= m->getLength()) contained = true;
+            }
+            if (contained) {
+                XIFBLOG("device-memory: aperture already contained (count %d)", (int)n0);
+            } else if (OSArray *na = OSArray::withCapacity(n0 + 1)) {
+                for (IOItemCount i = 0; i < n0; i++) {
+                    IODeviceMemory *m = provider->getDeviceMemoryWithIndex((unsigned)i);
+                    if (m) na->setObject(m);
+                }
+                // killgop6: page-align length (20736000 % 4096 = 2048; both
+                // withRange and withAddressRange returned NULL unaligned).
+                IOPhysicalLength alignedLen = (fApertureLen + 4095) & ~4095ull;
+                IODeviceMemory *range = (IODeviceMemory *)IOMemoryDescriptor::withAddressRange(fApertureBase, alignedLen, kIODirectionNone | kIOMemoryMapperNone, NULL);
+                XIFBLOG("device-memory: create basehi %llu baselo %llu len %llu aligned %llu ok %d", (unsigned long long)(fApertureBase >> 28), (unsigned long long)((fApertureBase >> 12) & 0xffff), (unsigned long long)fApertureLen, (unsigned long long)alignedLen, range ? 1 : 0);
+                if (range) {
+                    na->setObject(range);
+                    range->release();
+                    provider->setDeviceMemory(na);
+                    XIFBLOG("device-memory: appended aperture range, count %d -> %d", (int)n0, (int)n0 + 1);
+                } else {
+                    XIFBLOG("device-memory: range create failed, not appended (count %d)", (int)n0);
+                }
+                na->release();
+            }
+        }
         // IOFramebuffer::start() creates the controller (and its workloop) only when IOFBDependentID is already set.
         // powerStateWillChangeTo() gates on __private->controller->fWl, so both properties must exist before the base start.
         // NOTE: joining the GOP framebuffer's controller (0.27) was reverted in 0.28: the GOP FB publishes no
         // DependentID here, so the join always fell back to the fake ID below while its child-iterator walk
         // introduced a new panic inside start() during publish. The getAttributeExt panic is fixed in
         // XeGfxAccel 0.10 (NVDisplayPipe::displayModeDidChange override) instead.
-        setProperty("IOFBDependentID", 0x4E56524D00000001ull, 64);
+        setProperty("IOFBDependentID", 0x4E56524D00000004ull, 64);   // vmfix20: unique controller id (GOP FB has none -> family defaults it to slot (0,0), colliding with our Index 0: "already known" refusal)
         // 0.19: this framebuffer is the only member of the NVRM controller in this VM. IOFramebuffer::extGetAttribute
         // ('wsup' = kIOFBWSStartAttribute) clears fWsWait and then dereferences controller->fFbs[0]->messaged; with
         // index 4 that slot is NULL. Occupying slot 0 makes fb0 this framebuffer. NVAccel still slots us as head 4
         // (NMX_XEGFX forces idx = 4 in fbPublished), so the display-pipe mapping is unchanged.
         setProperty("IOFBDependentIndex", 0ull, 32);
+        // vmfix19: NMIntelFB parity -- publish "built-in" (absent on ours per fb-props2; CGX discovery reads it
+        // when creating the SessionMonConfig entry; without it our display is created disabled/offline).
+        setProperty("built-in", kOSBooleanTrue);
+        XIFBLOG("start step7: calling IOFramebuffer::start");
         if (!IOFramebuffer::start(provider)) {
             if (fVBuf) { fVBuf->complete(); OSSafeReleaseNULL(fVBuf); }
             return false;
         }
+        // vmfix9: rewrite IOFBConfig deferred (it is not yet published when
+        // base start returns) + lazily on first mode queries. See
+        // fixIOFBConfigOnce() for the why (rounds 9-15 shared-client lookup).
+        {
+            fCfgTimer = thread_call_allocate([](thread_call_param_t p0, thread_call_param_t) {
+                XeGfxIntelFramebuffer *me = (XeGfxIntelFramebuffer *)p0;
+                if (!me->fStopping) me->fixIOFBConfigOnce();
+            }, this);
+            if (fCfgTimer) {
+                uint64_t dl; clock_interval_to_deadline(500, kMillisecondScale, &dl);
+                thread_call_enter_delayed(fCfgTimer, dl);
+            }
+            XIFBLOG("start: IOFBConfig rewrite scheduled (vmfix20)");
+        }
+        XIFBLOG("start step8: base start returned");
+        // vmfix14: CoreDisplay plane gamma capability comes from these FB
+        // properties; without them the GPU pipe spins ("plane with no gamma").
+        setProperty("IOFBGammaWidth", 1024u, 32);
+        setProperty("IOFBGammaCount", 1024u, 32);
+        XIFBLOG("start: IOFBGammaWidth/Count published 1024 (vmfix20)");
         fSurfMap = fVBuf ? fVBuf->map() : nullptr;
         armVbl();
         registerPowerDriver(this, xifbPowerStates, 2);
@@ -612,6 +725,14 @@ public:
         case kConnectionColorModesSupported: case kConnectionColorMode: *value = 0x00000001; return kIOReturnSuccess;
         case kConnectionColorDepthsSupported: case kConnectionControllerColorDepth: case kConnectionControllerDepthsSupported:
             *value = 0x00000002; return kIOReturnSuccess;
+        case kIOWindowServerActiveAttribute: {   // 'wsrv' at connection level (SDK fourCC; prior round used the wrong fourCC)
+            { static unsigned n; if (++n <= 20) XIFBLOG("getAttributeForConnection wsrv -> %#llx (vmfix20)", (unsigned long long)fWSAA); }
+            *value = fWSAA; return kIOReturnSuccess; }
+        case kConnectionRedGammaScale: case kConnectionGreenGammaScale: case kConnectionBlueGammaScale: case kConnectionGammaScale: {
+            // vmfix13: WS thermal compensation queries connection gamma scales
+            // (rounds 21-23 e00002ce); FB-level gslr/gslg/gslb never dispatched.
+            { static unsigned n; if (++n <= 20) XIFBLOG("getAttributeForConnection gamma %#x -> 65536 (vmfix20)", (unsigned)attr); }
+            *value = 65536; return kIOReturnSuccess; }
         default: break;
         }
         if (fEdidLen && attr == kConnectionSupportsHLDDCSense) return kIOReturnSuccess;
@@ -627,19 +748,30 @@ public:
     IOReturn enableController() override { return kIOReturnSuccess; }
     bool isConsoleDevice() override { return true; }
     const char *getPixelFormats() override { return IO32BitDirectPixels "\0"; }
-    IOItemCount getDisplayModeCount() override { return 1; }
-    IOReturn getDisplayModes(IODisplayModeID *modes) override { if (modes) modes[0] = 1; return kIOReturnSuccess; }
+    IOItemCount getDisplayModeCount() override { static unsigned n; if (++n <= 50) XIFBLOG("getDisplayModeCount req"); return 2; }
+    IOReturn getDisplayModes(IODisplayModeID *modes) override {
+        // vmfix6: also publish ID 0. WS queries modeID 0 (IOFBSetDisplayModeAndDepth
+        // "Setting mode 0x0") and the shared-userclient IOFBConfig lookup by ID
+        // missed our sole ID=1 entry without ever dispatching to the override.
+        { static unsigned n; if (++n <= 20) XIFBLOG("getDisplayModes req"); }
+        if (modes) { modes[0] = 0; modes[1] = 1; }
+        return kIOReturnSuccess; }
     UInt64 getPixelFormatsForDisplayMode(IODisplayModeID, IOIndex) override { return 0; }
     IOReturn getStartupDisplayMode(IODisplayModeID *mode, IOIndex *depth) override { return getCurrentDisplayMode(mode, depth); }
     IOReturn setStartupDisplayMode(IODisplayModeID, IOIndex) override { return kIOReturnSuccess; }
-    IOReturn setDisplayMode(IODisplayModeID mode, IOIndex depth) override
-        { return (mode == 1 && depth == 0) ? kIOReturnSuccess : kIOReturnUnsupported; }
+    IOReturn setDisplayMode(IODisplayModeID mode, IOIndex depth) override {
+        { static unsigned n; if (++n <= 50) XIFBLOG("setDisplayMode req mode %u depth %u", (unsigned)mode, (unsigned)depth); }
+        return ((mode == 1 || mode == 0) && depth == 0) ? kIOReturnSuccess : kIOReturnUnsupported; }
     IOItemCount getConnectionCount() override { return 1; }
     IODeviceMemory *getVRAMRange() override { return getApertureRange(kIOFBSystemAperture); }
     IOReturn setApertureEnable(IOPixelAperture, IOOptionBits) override { return kIOReturnSuccess; }
     IOReturn setCLUTWithEntries(IOColorEntry *, UInt32, UInt32, IOOptionBits) override { return kIOReturnSuccess; }
-    IOReturn setGammaTable(UInt32, UInt32, UInt32, void *) override { return kIOReturnSuccess; }
-    IOReturn setGammaTable(UInt32, UInt32, UInt32, void *, bool) override { return kIOReturnSuccess; }
+    IOReturn setGammaTable(UInt32 ch, UInt32 count, UInt32, void *) override {
+        { static unsigned n; if (++n <= 10) XIFBLOG("setGammaTable ch %u count %u (vmfix20)", ch, count); }
+        return kIOReturnSuccess; }
+    IOReturn setGammaTable(UInt32 ch, UInt32 count, UInt32, void *, bool) override {
+        { static unsigned n; if (++n <= 10) XIFBLOG("setGammaTable[5] ch %u count %u (vmfix20)", ch, count); }
+        return kIOReturnSuccess; }
     IOReturn registerForInterruptType(IOSelect type, IOFBInterruptProc proc, OSObject *target, void *ref,
                                       void **iref) override {
         if (type == kIOFBVBLInterruptType) { fVbl = { proc, target, ref }; if (iref) *iref = &fVbl; return kIOReturnSuccess; }
@@ -653,7 +785,7 @@ public:
         return kIOReturnSuccess;
     }
     IOReturn getTimingInfoForDisplayMode(IODisplayModeID mode, IOTimingInformation *info) override {
-        if (mode != 1 || !info) return kIOReturnUnsupportedMode;
+        if ((mode != 1 && mode != 0) || !info) return kIOReturnUnsupportedMode;
         bzero(info, sizeof(*info));
         info->appleTimingID = kIOTimingIDInvalid;
         if (!fPclk || fHT <= fWidth || fVT <= fHeight) return kIOReturnSuccess;
@@ -673,7 +805,9 @@ public:
         return kIOPMAckImplied;
     }
     IOReturn setAttribute(IOSelect attribute, uintptr_t value) override {
-        if (attribute == kIOWindowServerActiveAttribute) { if (value) xifbGuardClear(); return kIOReturnSuccess; }
+        if (attribute == kIOWindowServerActiveAttribute) { fWSAA = value; if (value) xifbGuardClear(); { static unsigned n; if (++n <= 20) XIFBLOG("setAttribute wsrv = %#llx (vmfix20)", (unsigned long long)value); } return kIOReturnSuccess; }   // 'wsrv' store+echo
+        if (attribute == kIOFBRedGammaScaleAttribute || attribute == kIOFBGreenGammaScaleAttribute || attribute == kIOFBBlueGammaScaleAttribute)
+            return kIOReturnSuccess;   // vmfix11: accept unity gamma scales (no-op)
         if (attribute == kIOPowerAttribute) {
             if (value) { IOReturn r = IOFramebuffer::setAttribute(attribute, value); handleEvent(kIOFBNotifyDidPowerOn);
                          return r == kIOReturnUnsupported ? kIOReturnSuccess : r; }
@@ -688,6 +822,11 @@ public:
         case kConnectionPower: case kConnectionColorModesSupported: case kConnectionColorDepthsSupported:
         case kConnectionControllerColorDepth: case kConnectionControllerDepthsSupported: case kConnectionColorMode:
         case kConnectionDisplayFlags: case kConnectionFlags:
+        case kConnectionRedGammaScale: case kConnectionGreenGammaScale: case kConnectionBlueGammaScale: case kConnectionGammaScale:
+            return kIOReturnSuccess;
+        case kIOWindowServerActiveAttribute:   // 'wsrv': store WSAA (0x80000013 = bit31|Transactional|To_Accelerated)
+            fWSAA = value;
+            { static unsigned n; if (++n <= 20) XIFBLOG("setAttributeForConnection wsrv = %#llx (vmfix20)", (unsigned long long)value); }
             return kIOReturnSuccess;
         default: return IOFramebuffer::setAttributeForConnection(idx, attribute, value);
         }
@@ -698,8 +837,12 @@ public:
     IOReturn getInformationForDisplayMode(IODisplayModeID mode, IODisplayModeInformation *info) override {
         // LAB: answer from the geometry fixed at start(), not IONDRVFramebuffer's NVRAM/DDC-derived (and empty)
         // mode list. NMIntelFB:454's shape.
-        if (mode != 1 || !info) return kIOReturnBadArgument;
-        if (!fWidth || !fHeight) return kIOReturnNotReady;
+        // killgop2: sole-display WS (CGXMappedDisplayStart) queries mode 0 first
+        // ("Setting mode 0x0 ... Failed to obtain mode info", then MemoryMapFramebuffer
+        // BadArgument, 20:41 WS-B crash loop). Alias 0 to our sole mode 1.
+        { static unsigned n; if (++n <= 100) XIFBLOG("getInformationForDisplayMode req mode %u info %p", (unsigned)mode, (void *)info); }
+        if ((mode != 1 && mode != 0) || !info) return kIOReturnBadArgument;
+        if (!fWidth || !fHeight) { static unsigned n; if (++n <= 20) XIFBLOG("getInformationForDisplayMode NOT READY w %u h %u", fWidth, fHeight); return kIOReturnNotReady; }
         bzero(info, sizeof(*info));
         info->maxDepthIndex = 0;
         info->nominalWidth   = fWidth;
@@ -869,6 +1012,74 @@ static int xifbFb_sysctl SYSCTL_HANDLER_ARGS
 SYSCTL_PROC(_debug, OID_AUTO, xeintelfbfb, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, nullptr, 0,
             xifbFb_sysctl, "I", "1 = publish XeGfxIntelFramebuffer as a child nub of the iGPU (default 0)");
 
+/* killgop (local experiment, nmx-intel test 0030 pattern): terminate foreign IOFramebuffer
+ * children of the iGPU (the GOP .Display_boot) via explicit IOService::terminate().
+ * IOFramebuffer::terminate() delivers kIOFBNotifyTerminated, which panics
+ * AppleUpstreamUserClientDriver::fbNotificationOccurred (CR2 0, nmx test 29 / stage-8);
+ * the base-class call skips that notification entirely. Only act on a framebuffer that has
+ * been opened (has a display0 child): terminating an unopened one freezes on its NULL
+ * IOFBController (nmx test 28). Opt-in only: the boot script writes this after setting
+ * nvram xegfx-auto-pending=1, so a panic/hang auto-parks the next boot on the GOP display. */
+static bool xifbHasDisplay0(IOService *fb)
+{
+    if (OSIterator *it = fb->getChildIterator(gIOServicePlane)) {
+        bool found = false;
+        while (OSObject *o = it->getNextObject()) {
+            IOService *child = OSDynamicCast(IOService, o);
+            if (child && child->getName() && !strcmp(child->getName(), "display0")) { found = true; break; }
+        }
+        it->release();
+        return found;
+    }
+    return false;
+}
+
+static int xifbKillGop_sysctl SYSCTL_HANDLER_ARGS
+{
+    int v = 0, err = sysctl_handle_int(oidp, &v, 0, req);
+    if (err || !req->newptr || v != 1) return err;
+    IOService *gpu = xifbFindIgpuNub();
+    if (!gpu) { XIFBLOG("killgop: no 0x8086:0xa7ab IOPCIDevice nub"); return ENODEV; }
+    IOFramebuffer *targets[8];
+    unsigned nTarget = 0;
+    if (OSIterator *it = gpu->getChildIterator(gIOServicePlane)) {
+        while (OSObject *o = it->getNextObject()) {
+            IOFramebuffer *fb = OSDynamicCast(IOFramebuffer, o);
+            if (!fb || OSDynamicCast(XeGfxIntelFramebuffer, fb)) continue;
+            if (nTarget < 8) { fb->retain(); targets[nTarget++] = fb; }
+        }
+        it->release();
+    }
+    for (unsigned i = 0; i < nTarget; i++) {
+        IOFramebuffer *fb = targets[i];
+        // vmfix3: VM GOP FB is never opened (no display0 child) and force-terminate
+        // froze the guest (nmx test28). Open it first so it gains a display0 child
+        // + controller, then terminate via the bare-metal-proven path.
+        // vmfix4: open() creates the controller (test28 freeze was NULL controller
+        // pre-open), so terminate right after a successful open even without a
+        // display0 child. NEVER call IOFramebuffer::close() here: it panics
+        // "not sys gated" from a sysctl thread (round7 panic, IOFramebuffer.cpp:10811).
+        if (!xifbHasDisplay0(fb)) {
+            XIFBLOG("killgop: %s id %#llx unopened, opening before terminate", fb->getName(), fb->getRegistryEntryID());
+            if (!fb->open()) {
+                XIFBLOG("killgop: open(%s) failed, skipping terminate", fb->getName());
+                fb->release();
+                continue;
+            }
+            XIFBLOG("killgop: open(%s) ok (display0=%d), terminating without close", fb->getName(), xifbHasDisplay0(fb) ? 1 : 0);
+        }
+        XIFBLOG("killgop: terminating %s (%s) id %#llx via IOService::terminate", fb->getName(), fb->getMetaClass()->getClassName(), fb->getRegistryEntryID());
+        bool ok = fb->IOService::terminate();
+        XIFBLOG("killgop: IOService::terminate(%s) -> %d", fb->getName(), ok);
+        fb->release();
+    }
+    XIFBLOG("killgop: done, %u foreign framebuffer(s) seen", nTarget);
+    gpu->release();
+    return err;
+}
+SYSCTL_PROC(_debug, OID_AUTO, xeintelfbkillgop, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_KERN, nullptr, 0,
+            xifbKillGop_sysctl, "I", "1 = terminate foreign (GOP) IOFramebuffer children of the iGPU via IOService::terminate (default 0)");
+
 /* The synthesised mode answers. GetPixelInformation is the one NMXDisplayPipe needs: Apple's IONDRVFramebuffer
    has no current mode, so it cannot describe a scanout and init_framebuffer_resource fails. Geometry comes from
    the plane registers the GOP left running, which curSetup() already reads in start(); the physical size and the
@@ -914,8 +1125,44 @@ XeGfxIntelFramebuffer::XifbGeom XeGfxIntelFramebuffer::geom()
 
 IODeviceMemory *XeGfxIntelFramebuffer::getApertureRange(IOPixelAperture aperture)
 {
+    // killgop5 (WTLIntelGfx/IONDRV/NVRMFB pattern): WS MemoryMapFramebuffer
+    // fails BadArgument for this FB. Root: IODeviceMemory::withRange(base,len)
+    // returns NULL here (21:27 log "withRange failed, not appended"), so
+    // getVRAMRange() is NULL -> clientMemoryForType BadArgument. Apple's
+    // IONDRVFramebuffer::makeSubRange and NVRMFB instead return
+    // IOSubMemoryDescriptor::withSubRange of a containing provider range, or
+    // fallback IOMemoryDescriptor::withAddressRange(base, len,
+    // kIODirectionNone|kIOMemoryMapperNone, NULL). Mirror both, log parent
+    // choice (ints only: phys addresses are redacted <private> in unified log).
     if (aperture != kIOFBSystemAperture || !fApertureBase) return nullptr;
-    return IODeviceMemory::withRange(fApertureBase, fApertureLen);
+    // vmfix1: owned scan-out buffer (VM path, no GOP aperture). Return the buffer
+    // descriptor itself: a parentless withAddressRange descriptor over its RAM
+    // pages fails createMappingInTask in WindowServer (BadArgument), same class
+    // of failure as the bare-metal GOP aperture (killgop3/4 logs).
+    if (fVBuf) {
+        XIFBLOG("getApertureRange: owned buffer descriptor len %llu", (unsigned long long)fVBuf->getLength());
+        fVBuf->retain();
+        return (IODeviceMemory *)fVBuf;
+    }
+    IOService *prov = getProvider();
+    IOItemCount nMem = prov ? prov->getDeviceMemoryCount() : 0;
+    for (IOItemCount i = 0; i < nMem; i++) {
+        IODeviceMemory *mem = prov->getDeviceMemoryWithIndex((unsigned)i);
+        if (!mem) continue;
+        IOPhysicalAddress a = mem->getPhysicalAddress();
+        IOPhysicalLength l = mem->getLength();
+        IOPhysicalLength subLen = fApertureLen;
+        { IOPhysicalLength al = (fApertureLen + 4095) & ~4095ull; if (fApertureBase >= a && fApertureBase - a + al <= l) subLen = al; }
+        if (fApertureBase >= a && fApertureBase - a + subLen <= l) {
+            IODeviceMemory *sub = (IODeviceMemory *)IOSubMemoryDescriptor::withSubRange(mem, (IOByteCount)(fApertureBase - a), (IOByteCount)subLen, kIODirectionNone);
+            { static unsigned n; if (++n <= 12) XIFBLOG("getApertureRange: subrange parent %d count %d len %llu ok %d", (int)i, (int)nMem, (unsigned long long)fApertureLen, sub ? 1 : 0); }
+            if (sub) return sub;
+        }
+    }
+    IOPhysicalLength alignedLen = (fApertureLen + 4095) & ~4095ull;
+    IODeviceMemory *fb = (IODeviceMemory *)IOMemoryDescriptor::withAddressRange(fApertureBase, alignedLen, kIODirectionNone | kIOMemoryMapperNone, NULL);
+    { static unsigned n; if (++n <= 12) XIFBLOG("getApertureRange: no parent (count %d), fallback aligned len %llu ok %d", (int)nMem, (unsigned long long)alignedLen, fb ? 1 : 0); }
+    return fb;
 }
 
 void XeGfxIntelFramebuffer::stop(IOService *provider)
@@ -923,13 +1170,94 @@ void XeGfxIntelFramebuffer::stop(IOService *provider)
     fStopping = true;
     // thread_call_cancel_wait is not exported to kexts: cancel and retry the free until the callback is out (as NVRMFB)
     if (fVblTimer) { thread_call_cancel(fVblTimer); while (!thread_call_free(fVblTimer)) { thread_call_cancel(fVblTimer); IOSleep(5); } fVblTimer = nullptr; }
+    if (fCfgTimer) { thread_call_cancel(fCfgTimer); while (!thread_call_free(fCfgTimer)) { thread_call_cancel(fCfgTimer); IOSleep(5); } fCfgTimer = nullptr; }
     OSSafeReleaseNULL(fSurfMap);
     if (fVBuf) { fVBuf->complete(); OSSafeReleaseNULL(fVBuf); }
     IOFramebuffer::stop(provider);
 }
 
+bool XeGfxIntelFramebuffer::fixIOFBConfigOnce()
+{
+    if (fStopping) return false;
+    if (fCfgFixed) {
+        // Publication may have overwritten our rewrite: verify ID=0 present.
+        OSDictionary *c2 = OSDynamicCast(OSDictionary, getProperty("IOFBConfig"));
+        OSArray *m2 = c2 ? OSDynamicCast(OSArray, c2->getObject("IOFBModes")) : nullptr;
+        bool has0 = false;
+        if (m2) for (unsigned mi = 0; mi < m2->getCount(); mi++) {
+            OSDictionary *e = OSDynamicCast(OSDictionary, m2->getObject(mi));
+            OSNumber *idn = e ? OSDynamicCast(OSNumber, e->getObject("ID")) : nullptr;
+            if (idn && idn->unsigned32BitValue() == 0) { has0 = true; break; }
+        }
+        if (has0) return true;
+        fCfgFixed = false;
+    }
+    OSDictionary *cfg = OSDynamicCast(OSDictionary, getProperty("IOFBConfig"));
+    OSArray *modes = cfg ? OSDynamicCast(OSArray, cfg->getObject("IOFBModes")) : nullptr;
+    if (!cfg || !modes || modes->getCount() == 0) return false;
+    OSArray *nm = OSArray::withCapacity(modes->getCount() + 1);
+    if (!nm) return false;
+    bool added0 = false, have1 = false;
+    for (unsigned mi = 0; mi < modes->getCount(); mi++) {
+        OSDictionary *e = OSDynamicCast(OSDictionary, modes->getObject(mi));
+        if (!e) continue;
+        uint32_t eid = 0xFFFFFFFFu;
+        if (OSNumber *idn = OSDynamicCast(OSNumber, e->getObject("ID"))) eid = idn->unsigned32BitValue();
+        if (eid == 0) added0 = true;
+        if (eid == 1) have1 = true;
+        if (!added0 && eid == 1) {
+            OSDictionary *e0 = OSDictionary::withCapacity(4);
+            OSData *dm = OSDynamicCast(OSData, e->getObject("DM"));
+            OSData *tm = OSDynamicCast(OSData, e->getObject("TM"));
+            OSNumber *df = OSDynamicCast(OSNumber, e->getObject("DF"));
+            if (e0 && dm && tm) {
+                OSData *tmFix = nullptr;
+                if (tm->getLength() >= 8) {
+                    uint32_t *w = (uint32_t *)IOMallocZero(tm->getLength());
+                    if (w) {
+                        memcpy(w, tm->getBytesNoCopy(), tm->getLength());
+                        w[0] = 0; w[1] |= 0x80000000u;
+                        tmFix = OSData::withBytes(w, tm->getLength());
+                        IOFree(w, tm->getLength());
+                    }
+                }
+                e0->setObject("ID", OSNumber::withNumber((uint32_t)0, 32));
+                e0->setObject("DM", dm);
+                if (df) e0->setObject("DF", df);
+                e0->setObject("TM", tmFix ? tmFix : tm);
+                nm->setObject(e0);
+                added0 = true;
+                OSSafeReleaseNULL(tmFix);
+                e0->release();
+            }
+        }
+        nm->setObject(e);
+    }
+    bool ok = added0 && have1;
+    if (ok) {
+        // Never mutate the registry-owned dictionary in place (OSCollection
+        // panic, round16/17): publish a cloned dictionary via setProperty.
+        OSDictionary *ncfg = OSDictionary::withDictionary(cfg);
+        if (ncfg) {
+            ncfg->setObject("IOFBModes", nm);
+            setProperty("IOFBConfig", ncfg);
+            ncfg->release();
+            fCfgFixed = true;
+            XIFBLOG("start: IOFBConfig rewritten ID=0 + TM flags fix (vmfix20)");
+        } else {
+            ok = false;
+        }
+    } else {
+        XIFBLOG("fixIOFBConfigOnce: modes=%u added0=%d have1=%d (retry later)", (unsigned)modes->getCount(), added0 ? 1 : 0, have1 ? 1 : 0);
+    }
+    nm->release();
+    return ok;
+}
+
 IOReturn XeGfxIntelFramebuffer::getCurrentDisplayMode(IODisplayModeID *mode, IOIndex *depth)
 {
+    { static unsigned n; if (++n <= 50) XIFBLOG("getCurrentDisplayMode req"); }
+    if (!fCfgFixed) fixIOFBConfigOnce();
     if (mode == nullptr || depth == nullptr) return kIOReturnBadArgument;
     *mode = 1;                       /* the one mode start() published */
     *depth = 0;                       /* kIOFBSystemAperture only */
@@ -939,7 +1267,8 @@ IOReturn XeGfxIntelFramebuffer::getCurrentDisplayMode(IODisplayModeID *mode, IOI
 IOReturn XeGfxIntelFramebuffer::getPixelInformation(IODisplayModeID mode, IOIndex depth,
                                                     IOPixelAperture aperture, IOPixelInformation *pi)
 {
-    if (mode != 1 || depth != 0 || aperture != kIOFBSystemAperture || pi == nullptr)
+    if (!fCfgFixed) fixIOFBConfigOnce();
+    if ((mode != 1 && mode != 0) || depth != 0 || aperture != kIOFBSystemAperture || pi == nullptr)
         return kIOReturnUnsupportedMode;
     if (!fWidth || !fHeight || !fApertureBase) return kIOReturnNotReady;
 
@@ -969,6 +1298,7 @@ bool XeGfxIntelFBLoader::start(IOService *provider)
 {
     if (!IOService::start(provider)) return false;
     sysctl_register_oid(&sysctl__debug_xeintelfbfb);
+    sysctl_register_oid(&sysctl__debug_xeintelfbkillgop);
     XIFBLOG("XeGfxIntelFBLoader %s started on the iGPU nub, %s is now settable", XIFB_VERSION, XIFB_FBCTL_NAME);
     return true;
 }
@@ -976,5 +1306,6 @@ bool XeGfxIntelFBLoader::start(IOService *provider)
 void XeGfxIntelFBLoader::stop(IOService *provider)
 {
     sysctl_unregister_oid(&sysctl__debug_xeintelfbfb);
+    sysctl_unregister_oid(&sysctl__debug_xeintelfbkillgop);
     IOService::stop(provider);
 }
