@@ -188,7 +188,14 @@ void *
 	} else {
 		if ((flags & M_NOWAIT) == 0 && xg_nw_state == 0)
 			xg_nw_start();
-		/* still IOMalloc for M_NOWAIT before the reserve exists and above 4 KiB */
+		/*
+		 * M_NOWAIT must never block: callers run under spinlocks / pinned
+		 * sections (e.g. idr_alloc after idr_preload). On reserve miss
+		 * return NULL so the caller fails gracefully (-ENOMEM) instead
+		 * of sleeping in IOMallocZero under lock.
+		 */
+		if (flags & M_NOWAIT)
+			return (NULL);
 		h = (flags & M_ZERO) ? IOMallocZero(size + XG_HDR) : IOMalloc(size + XG_HDR);
 		if (h == NULL) {
 			if (flags & M_WAITOK)
