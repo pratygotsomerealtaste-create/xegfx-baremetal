@@ -138,7 +138,7 @@ for i in $(seq 1 600); do
   sleep 1; now=$(pgrep -x WindowServer | head -1)
   if [ -n "$now" ] && [ "$now" != "$last" ]; then starts=$((starts+1)); echo "$(date +%T) WindowServer start #$starts (pid $now)" >> "$G"; last=$now; fi
   if [ $starts -gt 2 ]; then
-    printf '# disarmed by the xegfx-boot crash-loop guard %s: WindowServer restarted %d times\n-WindowServer\n' "$(date)" $starts > "$AL"
+    _al=$(mktemp /tmp/nvmtl-allow.XXXXXX); printf '# disarmed by the xegfx-boot crash-loop guard %s: WindowServer restarted %d times\n-WindowServer\n' "$(date)" $starts > "$_al" && install -m 0644 -o root -g wheel "$_al" "$AL"; rm -f "$_al"
     echo "$(date +%T) CRASH LOOP: allow-list set to -WindowServer; the next WindowServer runs on the software path" >> "$G"; sync; exit 0
   fi
 done
