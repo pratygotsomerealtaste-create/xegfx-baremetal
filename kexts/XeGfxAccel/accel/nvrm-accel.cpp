@@ -549,6 +549,21 @@ public:
             fFBRegistered |= 1u << i;
             gNvHeadsRegistered = fFBRegistered;
             if (c != b + 1) {
+                // VMFIX-ACCEL1: the family's start sweep may already have added this FB (count unchanged on
+                // re-found_framebuffer = "already known"); adopt its existing pipe instead of stopping the
+                // walk with the piped bit clear forever (VM rounds 34/35: registered=0x10, piped=0).
+                uint8_t *dmx = (uint8_t *)fDM;
+                bool adopted = false;
+                for (unsigned j = 0; j < c && j < 16; j++) {
+                    void *pj = *(void *const volatile *)(dmx + 0x88 + 8 * j);
+                    if (pj && *(IOService *const volatile *)((const uint8_t *)pj + 0x98) == fb) {
+                        ALOG("  %s: index %u -- already known with live pipe %u (%p); adopting it (piped bit set)",
+                             why, i, j, pj);
+                        gNvHeadsPiped |= 1u << i;
+                        added++; adopted = true; break;
+                    }
+                }
+                if (adopted) continue;
                 ALOG("  %s: index %u -- count went %u -> %u; the family did not add it (already known, or the cap "
                      "accel+0xcb0 = %u refused it). Stopping here so no later head takes this one's pipe number.",
                      why, i, b, c, *(const volatile uint32_t *)((const uint8_t *)this + 0xcb0));
